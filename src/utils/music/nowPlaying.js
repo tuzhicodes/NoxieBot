@@ -47,7 +47,7 @@ export function buildNowPlaying(player) {
     )
     .addSectionComponents((section) => {
       section.addTextDisplayComponents((td) =>
-        td.setContent(`**[${title}](${uri})**\n👤 ${author} • \`${formatTime(position)} / ${formatTime(duration)}\``)
+        td.setContent(`**[${title}](${uri})**\n\n> ${author}\n\`${formatTime(duration)}\``)
       );
       if (artwork) {
         section.setThumbnailAccessory((thumb) => thumb.setURL(artwork));
@@ -63,18 +63,25 @@ export function buildNowPlaying(player) {
           .setStyle(ButtonStyle.Secondary)
           .setDisabled(!hasPrev),
         new ButtonBuilder()
-          .setCustomId(`music:stop:${guildId}`)
-          .setEmoji(emojiManager.get('music', 'stop'))
-          .setStyle(ButtonStyle.Danger),
+          .setCustomId(`music:playpause:${guildId}`)
+          .setEmoji(playPauseEmoji)
+          .setStyle(playPauseStyle),
         new ButtonBuilder()
           .setCustomId(`music:skip:${guildId}`)
           .setEmoji(emojiManager.get('music', 'next'))
           .setStyle(ButtonStyle.Secondary)
           .setDisabled(!hasNext),
         new ButtonBuilder()
-          .setCustomId(`music:playpause:${guildId}`)
-          .setEmoji(playPauseEmoji)
-          .setStyle(playPauseStyle)
+          .setCustomId(`music:stop:${guildId}`)
+          .setEmoji(emojiManager.get('music', 'stop'))
+          .setStyle(ButtonStyle.Danger),
+        new ButtonBuilder()
+          .setCustomId(`music:noop:${guildId}`)
+          .setEmoji(emojiManager.get('music', 'noop'))
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(true)
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(true)
       )
     );
 

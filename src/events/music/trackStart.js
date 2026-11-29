@@ -1,6 +1,7 @@
 import { getPlayer } from '../../utils/music/player.js';
 import { getQueue } from '../../utils/music/queue.js';
 import { buildNowPlaying } from '../../utils/music/nowPlaying.js';
+import { setMusicPresence } from '../../utils/music/player.js';
 
 export default {
   name: 'trackStart',
@@ -10,7 +11,7 @@ export default {
 
     if (!guildPlayer) return;
 
-    queue.setNowPlayingMessage(null, null);
+    setMusicPresence(player.client, track?.info?.title ?? 'Unknown', true);
 
     try {
       const nowPlaying = buildNowPlaying(track, queue, guildPlayer);
@@ -26,7 +27,6 @@ export default {
               return;
             }
           } catch {
-            // Message not found, send new
           }
         }
       }

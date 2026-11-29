@@ -14,15 +14,6 @@ export default {
       c => c.guild?.id === player.guildId && c.isTextBased()
     );
 
-    if (textChannel) {
-      try {
-        const errorMsg = systemMessages.error(`Track error: ${payload?.error?.message || 'Unknown error'}`);
-        await textChannel.send(errorMsg);
-      } catch (e) {
-        console.error('[TrackError] Failed to send error message:', e.message);
-      }
-    }
-
     const nextTrack = queue.next();
 
     if (!nextTrack) {

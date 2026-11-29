@@ -90,7 +90,10 @@ function createClient() {
 
 const readyEvent = {
   name: 'clientReady', once: true,
-  execute(client, ctx) { console.log(`\n✅ Ready | Cmds: ${ctx.commands.size} | Evts: ${ctx.events.size}\n`); }
+  execute(client, ctx) {
+    console.log(`\n✅ Ready | Cmds: ${ctx.commands.size} | Evts: ${ctx.events.size}\n`);
+    client.user.setPresence({ activities: [{ name: '<a:play:1576571763536560128> No playing - use /play', type: 2 }] });
+  },
 };
 
 const processedMessages = new Set();
@@ -107,8 +110,8 @@ function acquireLock() {
         const oldPid = parseInt(match[1], 10);
         try {
           process.kill(oldPid, 0);
-          console.error(`❌ Bot already running (PID ${oldPid}). Kill it: kill ${oldPid}`);
-          process.exit(1);
+          console.warn(`⚠️ Bot lock held by PID ${oldPid}, overwriting lock`);
+          fs.unlinkSync(LOCK_FILE);
         } catch {
           fs.unlinkSync(LOCK_FILE);
         }
@@ -287,6 +290,7 @@ client.once('clientReady', async () => {
     if (!cm.commands.has(name)) {
       try {
         const w = systemMessages.warn(`Unknown command: \`${name}\``);
+        await msg.channel.sendTyping();
         const m = await msg.channel.send(w);
         if (w.autoDeleteMs) setTimeout(() => m.delete().catch(() => {}), w.autoDeleteMs);
       } catch {}
@@ -296,6 +300,7 @@ client.once('clientReady', async () => {
     if (r === false) return;
     if (r && r.id && r.channelId) return;
     if (r) try {
+      await msg.channel.sendTyping();
       const m = await msg.channel.send(r);
       if (r.autoDeleteMs) setTimeout(() => m.delete().catch(() => {}), r.autoDeleteMs);
     } catch (e) { console.error('Send error:', e.message); }

@@ -90,7 +90,6 @@ export async function search(query, requester) {
     if (loadType === 'track') {
       tracks = buildTracks(result.data || [], requester);
     } else if (loadType === 'search') {
-      // For search queries, only return the first (best match) track
       const first = result.data?.[0];
       tracks = first ? buildTracks([first], requester) : null;
     } else if (loadType === 'playlist') {

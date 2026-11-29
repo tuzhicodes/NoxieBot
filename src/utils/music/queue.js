@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 
-const QUEUE_DIR = path.resolve('config/data/music');
+const QUEUE_DIR = path.resolve('config/data/raw');
 const MAX_QUEUE_SIZE = 100;
 
 if (!fs.existsSync(QUEUE_DIR)) {
