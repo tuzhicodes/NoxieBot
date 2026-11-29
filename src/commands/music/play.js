@@ -110,7 +110,7 @@ export default {
 
     let autoPlayed = false;
     if (shouldAutoPlay) {
-      if (queue.currentIndex >= oldLength) {
+      if (queue.currentIndex >= oldLength - 1) {
         queue.currentIndex = oldLength;
         queue.save();
       }

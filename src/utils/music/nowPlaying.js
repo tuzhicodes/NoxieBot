@@ -167,6 +167,44 @@ export function buildQueueCard(player, page = 1) {
   };
 }
 
+export function buildStoppedCard(guildId) {
+  const container = new ContainerBuilder()
+    .setAccentColor(0x00FFFF)
+    .addTextDisplayComponents((td) =>
+      td.setContent(`⏹️ **Stopped**`)
+    )
+    .addSeparatorComponents((sb) => sb.setSpacing(SeparatorSpacingSize.Large))
+    .addActionRowComponents((arb) =>
+      arb.setComponents(
+        new ButtonBuilder()
+          .setCustomId(`music:previous:${guildId}`)
+          .setEmoji(emojiManager.get('music', 'prev'))
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(true),
+        new ButtonBuilder()
+          .setCustomId(`music:playpause:${guildId}`)
+          .setEmoji(emojiManager.get('music', 'pause'))
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(true),
+        new ButtonBuilder()
+          .setCustomId(`music:skip:${guildId}`)
+          .setEmoji(emojiManager.get('music', 'next'))
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(true),
+        new ButtonBuilder()
+          .setCustomId(`music:stop:${guildId}`)
+          .setEmoji(emojiManager.get('music', 'stop'))
+          .setStyle(ButtonStyle.Danger)
+          .setDisabled(true)
+      )
+    );
+
+  return {
+    components: [container],
+    flags: MessageFlags.IsComponentsV2,
+  };
+}
+
 export function buildError(message) {
   const errorEmoji = emojiManager.get('main', 'error');
 

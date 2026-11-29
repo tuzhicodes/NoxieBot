@@ -8,7 +8,7 @@ export default {
   async execute(player, payload) {
     const queue = getQueue(player.guildId);
 
-    setMusicPresence(player.client, null, false);
+    setMusicPresence(player.client, player.guildId, null, false);
     queue.clearNowPlayingMessage();
 
     const textChannel = player.client.channels.cache.find(

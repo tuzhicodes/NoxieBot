@@ -16,6 +16,7 @@ let boundClient = null;
 const musicPlayers = new Map();
 const nodeErrorCounts = new Map();
 const nodeErrorTimestamps = new Map();
+const playingGuilds = new Set();
 const ERROR_LOG_COOLDOWN_MS = 30000;
 
 function loadNodesConfig() {
@@ -334,6 +335,7 @@ export async function destroyPlayer(guildId) {
     } catch {}
     musicPlayers.delete(guildId);
   }
+  setMusicPresence(musicPlayer?.client ?? boundClient, guildId, null, false);
   try {
     shoukakuClient.leaveVoiceChannel(guildId);
   } catch {}
@@ -342,14 +344,29 @@ export async function destroyPlayer(guildId) {
   } catch {}
 }
 
-export function setMusicPresence(title, playing) {
+export function setMusicPresence(client, guildId, title, playing) {
   try {
-    if (!boundClient) return;
+    if (!client && !boundClient) return;
+    const c = client ?? boundClient;
     const emoji = emojiManager.get('music', 'status');
-    const activity = playing
-      ? `${emoji} ${title}`
-      : `${emoji} Nothing playing`;
-    boundClient.user.setPresence({ activities: [{ name: activity, type: 2 }] });
+
+    if (playing && title) {
+      playingGuilds.add(guildId);
+      const activity = `${emoji} ${title}`;
+      c.user.setPresence({ activities: [{ name: activity, type: 2 }] });
+    } else {
+      playingGuilds.delete(guildId);
+      if (playingGuilds.size === 0) {
+        const activity = `${emoji} Nothing playing`;
+        c.user.setPresence({ activities: [{ name: activity, type: 2 }] });
+      } else {
+        const activeGuildId = playingGuilds.values().next().value;
+        const activePlayer = musicPlayers.get(activeGuildId);
+        const activeTrack = activePlayer?.queue?.current?.info?.title ?? 'Playing';
+        const activity = `${emoji} ${activeTrack}`;
+        c.user.setPresence({ activities: [{ name: activity, type: 2 }] });
+      }
+    }
   } catch {}
 }
 

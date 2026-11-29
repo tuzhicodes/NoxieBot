@@ -1,5 +1,5 @@
 import { getMusicPlayer, destroyPlayer } from '../player.js';
-import { buildNowPlaying, buildQueueCard, buildError } from '../nowPlaying.js';
+import { buildNowPlaying, buildQueueCard, buildError, buildStoppedCard } from '../nowPlaying.js';
 import { MessageFlags } from 'discord.js';
 
 export async function handleMusicButton(interaction) {
@@ -96,6 +96,18 @@ export async function handleMusicButton(interaction) {
       }
 
       case 'stop': {
+        const client = interaction.client;
+        const npMsgId = player.data.get('npMessageId');
+        const npChannelId = player.data.get('npChannelId') || player.textId;
+        if (npChannelId && npMsgId) {
+          const channel = client.channels.cache.get(npChannelId) || await client.channels.fetch(npChannelId).catch(() => null);
+          if (channel) {
+            try {
+              const msg = await channel.messages.fetch(npMsgId).catch(() => null);
+              if (msg) await msg.edit(buildStoppedCard(guildId)).catch(() => {});
+            } catch {}
+          }
+        }
         await destroyPlayer(guildId);
         return respond(buildError('Player stopped and queue cleared'));
       }

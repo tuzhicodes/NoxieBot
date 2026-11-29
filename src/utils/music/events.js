@@ -46,7 +46,7 @@ async function updateNowPlaying(player, client) {
 export function attachMusicEvents(musicPlayer, client) {
   musicPlayer.shoukaku.on('start', async () => {
     const track = musicPlayer.queue.current;
-    setMusicPresence(client, track?.info?.title ?? 'Unknown', true);
+    setMusicPresence(client, musicPlayer.guildId, track?.info?.title ?? 'Unknown', true);
     await updateNowPlaying(musicPlayer, client);
   });
 
@@ -76,6 +76,7 @@ export function attachMusicEvents(musicPlayer, client) {
         console.error('[Music Events] Failed to play next track:', e.message);
       }
     } else {
+      setMusicPresence(client, musicPlayer.guildId, null, false);
       const timer = setTimeout(async () => {
         const shoukaku = musicPlayer.shoukaku.node.manager;
         const current = shoukaku.players.get(musicPlayer.guildId);
