@@ -109,10 +109,11 @@ export default {
     const shouldAutoPlay = (wasEmpty || queue.tracks.length > 0) && !guildPlayer.playing && !guildPlayer.paused;
 
     if (shouldAutoPlay) {
-      let firstTrack = queue.getCurrent();
-      if (firstTrack && queue.currentIndex >= oldLength) {
-        firstTrack = queue.tracks[oldLength];
+      if (queue.currentIndex >= oldLength) {
+        queue.currentIndex = oldLength;
+        queue.save();
       }
+      const firstTrack = queue.getCurrent();
       if (firstTrack) {
         try {
           await guildPlayer.play(firstTrack);

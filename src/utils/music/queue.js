@@ -172,6 +172,18 @@ export class Queue {
     return this.tracks[this.currentIndex] || null;
   }
 
+  get current() {
+    return this.tracks[this.currentIndex] || null;
+  }
+
+  get length() {
+    return Math.max(0, this.tracks.length - this.currentIndex - 1);
+  }
+
+  [Symbol.iterator]() {
+    return this.tracks.slice(this.currentIndex + 1)[Symbol.iterator]();
+  }
+
   getUpcoming(limit = 10) {
     return this.tracks.slice(this.currentIndex + 1, this.currentIndex + 1 + limit);
   }

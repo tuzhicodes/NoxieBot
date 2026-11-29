@@ -115,6 +115,10 @@ class MusicPlayer {
     this.loop = loop;
   }
 
+  get position() {
+    return this.shoukaku?.position ?? 0;
+  }
+
   getPrevious(remove = false) {
     if (!this.queue.previous) return null;
     return remove ? this.queue.previous.shift() : this.queue.previous[0];
