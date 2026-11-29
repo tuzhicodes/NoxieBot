@@ -47,6 +47,7 @@ export function buildNowPlaying(player) {
   const artwork = track?.info?.artworkUrl ?? '';
 
   const hasNext = player.queue.length > 0;
+  const hasPrev = player.queue.currentIndex > 0 || player.loop === 'queue';
 
   const playPauseEmoji = isPlaying ? '⏸️' : '▶️';
   const playPauseLabel = isPlaying ? 'Pause' : 'Resume';
@@ -72,6 +73,12 @@ export function buildNowPlaying(player) {
     .addActionRowComponents((arb) =>
       arb.setComponents(
         new ButtonBuilder()
+          .setCustomId(`music:previous:${guildId}`)
+          .setLabel('Prev')
+          .setEmoji('⏮️')
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(!hasPrev),
+        new ButtonBuilder()
           .setCustomId(`music:stop:${guildId}`)
           .setLabel('Stop')
           .setEmoji('⏹️')
@@ -82,11 +89,6 @@ export function buildNowPlaying(player) {
           .setEmoji('⏭️')
           .setStyle(ButtonStyle.Secondary)
           .setDisabled(!hasNext),
-        new ButtonBuilder()
-          .setCustomId(`music:loop:${guildId}`)
-          .setLabel('Loop')
-          .setEmoji(getLoopEmoji(player.loop))
-          .setStyle(getLoopStyle(player.loop)),
         new ButtonBuilder()
           .setCustomId(`music:playpause:${guildId}`)
           .setLabel(playPauseLabel)

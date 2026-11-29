@@ -55,6 +55,14 @@ export async function handleMusicButton(interaction) {
         return respond({ content: player.playing ? '▶️ Resumed' : '⏸️ Paused' });
       }
 
+      case 'previous': {
+        const hasPrev = player.queue.currentIndex > 0 || player.loop === 'queue';
+        if (!hasPrev) return respond(buildError('No previous track'));
+        const prevTrack = player.queue.previous();
+        if (prevTrack) await player.play(prevTrack);
+        return respond({ content: '⏮️ Previous' });
+      }
+
       case 'skip': {
         const isLastTrack = player.queue.currentIndex >= player.queue.tracks.length - 1
           && player.queue.loopMode === 'none';
