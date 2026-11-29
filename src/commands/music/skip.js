@@ -42,10 +42,17 @@ export default {
       return systemMessages.error('Nothing to skip');
     }
 
+    const isLastTrack = musicPlayer.queue.currentIndex >= musicPlayer.queue.tracks.length - 1
+      && musicPlayer.queue.loopMode === 'none';
+
     const tick = emojiManager.get('main', 'tick');
 
     const currentTrack = musicPlayer.queue.current;
     musicPlayer.skip();
+
+    if (isLastTrack) {
+      return false;
+    }
 
     const container = new ContainerBuilder()
       .setAccentColor(0x00FFFF)

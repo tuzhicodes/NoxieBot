@@ -103,11 +103,16 @@ export default {
       return systemMessages.error('No results found');
     }
 
+    const oldLength = queue.tracks.length;
     const added = queue.addMultiple(tracks);
     const wasEmpty = queue.tracks.length === added;
+    const shouldAutoPlay = (wasEmpty || queue.tracks.length > 0) && !guildPlayer.playing && !guildPlayer.paused;
 
-    if (wasEmpty && !guildPlayer.playing && !guildPlayer.paused) {
-      const firstTrack = queue.getCurrent();
+    if (shouldAutoPlay) {
+      let firstTrack = queue.getCurrent();
+      if (firstTrack && queue.currentIndex >= oldLength) {
+        firstTrack = queue.tracks[oldLength];
+      }
       if (firstTrack) {
         try {
           await guildPlayer.play(firstTrack);
