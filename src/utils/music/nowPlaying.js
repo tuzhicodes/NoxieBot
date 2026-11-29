@@ -63,18 +63,18 @@ export function buildNowPlaying(player) {
           .setStyle(ButtonStyle.Secondary)
           .setDisabled(!hasPrev),
         new ButtonBuilder()
-          .setCustomId(`music:stop:${guildId}`)
-          .setEmoji(emojiManager.get('music', 'stop'))
-          .setStyle(ButtonStyle.Danger),
+          .setCustomId(`music:playpause:${guildId}`)
+          .setEmoji(playPauseEmoji)
+          .setStyle(playPauseStyle),
         new ButtonBuilder()
           .setCustomId(`music:skip:${guildId}`)
           .setEmoji(emojiManager.get('music', 'next'))
           .setStyle(ButtonStyle.Secondary)
           .setDisabled(!hasNext),
         new ButtonBuilder()
-          .setCustomId(`music:playpause:${guildId}`)
-          .setEmoji(playPauseEmoji)
-          .setStyle(playPauseStyle)
+          .setCustomId(`music:stop:${guildId}`)
+          .setEmoji(emojiManager.get('music', 'stop'))
+          .setStyle(ButtonStyle.Danger)
       )
     );
 
