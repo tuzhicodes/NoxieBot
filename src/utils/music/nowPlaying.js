@@ -26,7 +26,7 @@ export function buildNowPlaying(player) {
 
   const isPlaying = player.playing ?? false;
   const position = player.position ?? 0;
-  const duration = track?.info?.duration ?? 0;
+  const duration = track?.info?.duration ?? track?.info?.length ?? 0;
   const title = track?.info?.title ?? 'Unknown';
   const author = track?.info?.author ?? 'Unknown';
   const uri = track?.info?.uri ?? '';
@@ -47,7 +47,7 @@ export function buildNowPlaying(player) {
     )
     .addSectionComponents((section) => {
       section.addTextDisplayComponents((td) =>
-        td.setContent(`**[${title}](${uri})**\n\n> ${author}\n\`${formatTime(duration)}\``)
+        td.setContent(`**[${title}](${uri})**\n👤 ${author} • \`${formatTime(duration)}\``)
       );
       if (artwork) {
         section.setThumbnailAccessory((thumb) => thumb.setURL(artwork));
