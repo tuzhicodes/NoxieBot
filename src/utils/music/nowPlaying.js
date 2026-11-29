@@ -1,4 +1,4 @@
-import { ContainerBuilder, MessageFlags, ActionRowBuilder, ButtonBuilder, ButtonStyle, SeparatorBuilder, SeparatorSpacingSize, MediaGalleryBuilder, MediaGalleryItemBuilder } from 'discord.js';
+import { ContainerBuilder, MessageFlags, ButtonBuilder, ButtonStyle, SeparatorBuilder, SeparatorSpacingSize } from 'discord.js';
 import emojiManager from '../system/emoji.js';
 
 function formatTime(ms) {
@@ -11,21 +11,7 @@ function formatTime(ms) {
   return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
-function getLoopEmoji(mode) {
-  switch (mode) {
-    case 'track': return '🔂';
-    case 'queue': return '🔁';
-    default: return '➡️';
-  }
-}
 
-function getLoopStyle(mode) {
-  switch (mode) {
-    case 'track': return ButtonStyle.Primary;
-    case 'queue': return ButtonStyle.Success;
-    default: return ButtonStyle.Secondary;
-  }
-}
 
 function trackLine(track) {
   const title = track?.info?.title ?? 'Unknown';
@@ -49,8 +35,7 @@ export function buildNowPlaying(player) {
   const hasNext = player.queue.length > 0;
   const hasPrev = player.queue.currentIndex > 0 || player.loop === 'queue';
 
-  const playPauseEmoji = isPlaying ? '⏸️' : '▶️';
-  const playPauseLabel = isPlaying ? 'Pause' : 'Resume';
+  const playPauseEmoji = isPlaying ? emojiManager.get('music', 'pause') : emojiManager.get('music', 'play');
   const playPauseStyle = isPlaying ? ButtonStyle.Secondary : ButtonStyle.Success;
 
   const container = new ContainerBuilder()
@@ -74,24 +59,20 @@ export function buildNowPlaying(player) {
       arb.setComponents(
         new ButtonBuilder()
           .setCustomId(`music:previous:${guildId}`)
-          .setLabel('Prev')
-          .setEmoji('⏮️')
+          .setEmoji(emojiManager.get('music', 'prev'))
           .setStyle(ButtonStyle.Secondary)
           .setDisabled(!hasPrev),
         new ButtonBuilder()
           .setCustomId(`music:stop:${guildId}`)
-          .setLabel('Stop')
-          .setEmoji('⏹️')
+          .setEmoji(emojiManager.get('music', 'stop'))
           .setStyle(ButtonStyle.Danger),
         new ButtonBuilder()
           .setCustomId(`music:skip:${guildId}`)
-          .setLabel('Next')
-          .setEmoji('⏭️')
+          .setEmoji(emojiManager.get('music', 'next'))
           .setStyle(ButtonStyle.Secondary)
           .setDisabled(!hasNext),
         new ButtonBuilder()
           .setCustomId(`music:playpause:${guildId}`)
-          .setLabel(playPauseLabel)
           .setEmoji(playPauseEmoji)
           .setStyle(playPauseStyle)
       )
