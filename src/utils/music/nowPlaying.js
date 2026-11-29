@@ -73,12 +73,14 @@ export function buildNowPlaying(player) {
           .setDisabled(!hasNext),
         new ButtonBuilder()
           .setCustomId(`music:stop:${guildId}`)
-          .setEmoji('⏹️')
+          .setEmoji(emojiManager.get('music', 'stop'))
           .setStyle(ButtonStyle.Danger),
         new ButtonBuilder()
           .setCustomId(`music:noop:${guildId}`)
-          .setEmoji('🟰')
+          .setEmoji(emojiManager.get('music', 'noop'))
+          .setLabel('More')
           .setStyle(ButtonStyle.Secondary)
+          .setDisabled(true)
       )
     );
 

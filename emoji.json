@@ -1,0 +1,31 @@
+{
+  "colour": {
+    "main": "00FFFF",
+    "error": "FF0000",
+    "warn": "FEE75C",
+    "cooldown": "95A5A6"
+  },
+  "main": {
+    "tick": "<:ZarKos_accept:1473947271086473389>",
+    "untick": "<:ZarKos_accept:1473947271086473389>",
+    "warn": "<:zarkos_exclamation:1473947746259177695>",
+    "error": "<:ZarKos_deny:1473947201217495123>",
+    "cooldown": "<a:clock:1576236707903438989>",
+    "dot": "<a:dott:1576234333847421221>",
+    "loading": "<a:loading:1576238128807682099>"
+  },
+  "button": {
+    "first": "⏪",
+    "back": "◀️",
+    "next": "▶️",
+    "last": "⏩"
+  },
+  "music": {
+    "prev": "⏮️",
+    "stop": "⏹️",
+    "next": "⏭️",
+    "pause": "⏸️",
+    "play": "▶️",
+    "noop": "🟰"
+  }
+}
