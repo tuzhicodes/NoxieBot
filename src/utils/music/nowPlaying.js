@@ -1,4 +1,4 @@
-import { ContainerBuilder, MessageFlags, ActionRowBuilder, ButtonBuilder, ButtonStyle, SeparatorBuilder, SeparatorSpacingSize } from 'discord.js';
+import { ContainerBuilder, MessageFlags, ActionRowBuilder, ButtonBuilder, ButtonStyle, SeparatorBuilder, SeparatorSpacingSize, MediaGalleryBuilder, MediaGalleryItemBuilder } from 'discord.js';
 import emojiManager from '../system/emoji.js';
 
 function formatTime(ms) {
@@ -56,9 +56,9 @@ export function buildNowPlaying(player) {
     .setAccentColor(0x00FFFF);
 
   if (artwork) {
-    container.addMediaGalleryComponents((mgb) =>
-      mgb.addMediaGalleryItems((mgi) =>
-        mgi.setMedia({ url: artwork })
+    container.addMediaGalleryComponents(
+      new MediaGalleryBuilder().addItems(
+        new MediaGalleryItemBuilder().setURL(artwork)
       )
     );
   }

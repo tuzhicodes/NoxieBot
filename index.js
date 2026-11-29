@@ -245,6 +245,7 @@ client.once('clientReady', async () => {
       try {
         const r = await cmd.execute([], ctx);
         if (r === false) return;
+        if (r && r.id && r.channelId) return;
         if (r) {
           if (interaction.replied || interaction.deferred) {
             await interaction.editReply(r);
@@ -293,6 +294,7 @@ client.once('clientReady', async () => {
     }
     const r = await cm.execute(name, args, ctx);
     if (r === false) return;
+    if (r && r.id && r.channelId) return;
     if (r) try {
       const m = await msg.channel.send(r);
       if (r.autoDeleteMs) setTimeout(() => m.delete().catch(() => {}), r.autoDeleteMs);
