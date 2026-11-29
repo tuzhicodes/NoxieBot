@@ -348,7 +348,7 @@ export function setMusicPresence(title, playing) {
     const emoji = emojiManager.get('music', 'status');
     const activity = playing
       ? `${emoji} ${title}`
-      : `${emoji} No playing - use /play`;
+      : `${emoji} Nothing playing`;
     boundClient.user.setPresence({ activities: [{ name: activity, type: 2 }] });
   } catch {}
 }

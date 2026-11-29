@@ -1,5 +1,6 @@
 import { buildNowPlaying } from './nowPlaying.js';
 import { systemMessages } from '../system/message.js';
+import { setMusicPresence } from './player.js';
 
 const AUTO_LEAVE_MS = 30000;
 
@@ -44,6 +45,8 @@ async function updateNowPlaying(player, client) {
 
 export function attachMusicEvents(musicPlayer, client) {
   musicPlayer.shoukaku.on('start', async () => {
+    const track = musicPlayer.queue.current;
+    setMusicPresence(client, track?.info?.title ?? 'Unknown', true);
     await updateNowPlaying(musicPlayer, client);
   });
 
