@@ -1,0 +1,16 @@
+# Environment
+.env
+
+# Lock file
+.bot.lock
+
+# Dependencies
+node_modules/
+
+# Logs
+config/logs/
+
+# Config secrets & runtime
+config/data
+config/skills
+config/.slash_hash
