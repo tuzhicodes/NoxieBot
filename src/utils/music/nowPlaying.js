@@ -55,24 +55,19 @@ export function buildNowPlaying(player) {
   const container = new ContainerBuilder()
     .setAccentColor(0x00FFFF);
 
-  if (artwork) {
-    container.addMediaGalleryComponents(
-      new MediaGalleryBuilder().addItems(
-        new MediaGalleryItemBuilder().setURL(artwork)
-      )
-    );
-  }
-
   container
     .addTextDisplayComponents((td) =>
       td.setContent(`### ▶️ Now Playing`)
     )
-    .addTextDisplayComponents((td) =>
-      td.setContent(`**[${title}](${uri})**`)
-    )
-    .addTextDisplayComponents((td) =>
-      td.setContent(`👤 ${author} • \`${formatTime(position)} / ${formatTime(duration)}\``)
-    )
+    .addSectionComponents((section) => {
+      section.addTextDisplayComponents((td) =>
+        td.setContent(`**[${title}](${uri})**\n👤 ${author} • \`${formatTime(position)} / ${formatTime(duration)}\``)
+      );
+      if (artwork) {
+        section.setThumbnailAccessory((thumb) => thumb.setURL(artwork));
+      }
+      return section;
+    })
     .addSeparatorComponents((sb) => sb.setSpacing(SeparatorSpacingSize.Large))
     .addActionRowComponents((arb) =>
       arb.setComponents(
