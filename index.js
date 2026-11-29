@@ -110,8 +110,8 @@ function acquireLock() {
         const oldPid = parseInt(match[1], 10);
         try {
           process.kill(oldPid, 0);
-          console.error(`❌ Bot already running (PID ${oldPid}). Kill it: kill ${oldPid}`);
-          process.exit(1);
+          console.warn(`⚠️ Bot lock held by PID ${oldPid}, overwriting lock`);
+          fs.unlinkSync(LOCK_FILE);
         } catch {
           fs.unlinkSync(LOCK_FILE);
         }
