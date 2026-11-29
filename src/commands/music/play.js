@@ -5,7 +5,6 @@ import {
   TextDisplayBuilder,
 } from 'discord.js';
 import { search } from '../../utils/music/search.js';
-import { buildNowPlaying } from '../../utils/music/nowPlaying.js';
 import { getPlayer, getConnectedNodeCount, waitForNode, getNodesConfig, createPlayer, getMusicPlayer } from '../../utils/music/player.js';
 import { getQueue } from '../../utils/music/queue.js';
 import { systemMessages } from '../../utils/system/message.js';
@@ -124,25 +123,6 @@ export default {
           return systemMessages.error(`Failed to play: ${e.message}`);
         }
       }
-    }
-
-    if (autoPlayed) {
-      try {
-        const np = buildNowPlaying(guildPlayer);
-        const targetChannel = client.channels.cache.get(guildPlayer.textId) || channel;
-        if (targetChannel) {
-          const oldMsgId = guildPlayer.data.get('npMessageId');
-          if (oldMsgId) {
-            const oldMsg = await targetChannel.messages.fetch(oldMsgId).catch(() => null);
-            if (oldMsg) await oldMsg.delete().catch(() => {});
-          }
-          const sent = await targetChannel.send(np).catch(() => null);
-          if (sent) {
-            guildPlayer.data.set('npMessageId', sent.id);
-            guildPlayer.data.set('npChannelId', targetChannel.id);
-          }
-        }
-      } catch {}
     }
 
     const reply = async (payload) => {

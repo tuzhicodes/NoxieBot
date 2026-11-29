@@ -1,5 +1,6 @@
-import { getMusicPlayer } from '../player.js';
+import { getMusicPlayer, getPlayer } from '../player.js';
 import { buildNowPlaying, buildQueueCard, buildError } from '../nowPlaying.js';
+import { MessageFlags } from 'discord.js';
 
 export async function handleMusicButton(interaction) {
   const parts = interaction.customId.split(':');
@@ -14,8 +15,9 @@ export async function handleMusicButton(interaction) {
 
   const respond = (payload) => {
     try {
-      if (interaction.deferred || interaction.replied) return interaction.editReply(payload);
-      return interaction.reply(payload);
+      const flags = (payload.flags || 0) | MessageFlags.Ephemeral;
+      if (interaction.deferred || interaction.replied) return interaction.editReply({ ...payload, flags });
+      return interaction.reply({ ...payload, flags });
     } catch (e) {
       console.error('[Music Button] Respond error:', e.message);
       return null;
@@ -92,6 +94,14 @@ export async function handleMusicButton(interaction) {
 
       case 'stop': {
         await player.destroy();
+        const shoukaku = getPlayer();
+        const sp = shoukaku?.players?.get(guildId);
+        if (sp) {
+          try {
+            await sp.destroy();
+            shoukaku.leaveVoiceChannel(guildId);
+          } catch {}
+        }
         return respond(buildError('Player stopped and queue cleared'));
       }
 
