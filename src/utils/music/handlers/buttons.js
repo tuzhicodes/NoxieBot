@@ -1,4 +1,4 @@
-import { getMusicPlayer, getPlayer } from '../player.js';
+import { getMusicPlayer, destroyPlayer } from '../player.js';
 import { buildNowPlaying, buildQueueCard, buildError } from '../nowPlaying.js';
 import { MessageFlags } from 'discord.js';
 
@@ -96,15 +96,7 @@ export async function handleMusicButton(interaction) {
       }
 
       case 'stop': {
-        await player.destroy();
-        const shoukaku = getPlayer();
-        const sp = shoukaku?.players?.get(guildId);
-        if (sp) {
-          try {
-            await sp.destroy();
-            shoukaku.leaveVoiceChannel(guildId);
-          } catch {}
-        }
+        await destroyPlayer(guildId);
         return respond(buildError('Player stopped and queue cleared'));
       }
 

@@ -2,7 +2,7 @@ import { Shoukaku, Connectors } from 'shoukaku';
 import fs from 'fs';
 import path from 'path';
 import { attachMusicEvents } from './events.js';
-import { getQueue } from './queue.js';
+import { getQueue, deleteQueue } from './queue.js';
 import emojiManager from '../system/emoji.js';
 
 const LAVALINK_CONFIG_FILE = path.resolve('config/data/lavalink.json');
@@ -100,6 +100,7 @@ class MusicPlayer {
 
   pause(paused) {
     this.paused = paused;
+    this.playing = !paused;
     return this.shoukaku.setPaused(paused);
   }
 
@@ -114,6 +115,7 @@ class MusicPlayer {
 
   setLoop(loop) {
     this.loop = loop;
+    this.queue.setLoop(loop);
   }
 
   get position() {
@@ -323,17 +325,21 @@ export async function destroyPlayer(guildId) {
   const musicPlayer = musicPlayers.get(guildId);
   if (musicPlayer) {
     try {
+      const leaveTimer = musicPlayer.data.get('leaveTimer');
+      if (leaveTimer) clearTimeout(leaveTimer);
+      const npUpdateTimer = musicPlayer.data.get('npUpdateTimer');
+      if (npUpdateTimer) clearTimeout(npUpdateTimer);
+      musicPlayer.data.clear();
       await musicPlayer.destroy();
     } catch {}
     musicPlayers.delete(guildId);
   }
-  const player = shoukakuClient.players.get(guildId);
-  if (player) {
-    try {
-      await player.destroy();
-    } catch {}
+  try {
     shoukakuClient.leaveVoiceChannel(guildId);
-  }
+  } catch {}
+  try {
+    deleteQueue(guildId);
+  } catch {}
 }
 
 export function setMusicPresence(title, playing) {
