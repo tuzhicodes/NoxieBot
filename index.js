@@ -90,7 +90,20 @@ function createClient() {
 
 const readyEvent = {
   name: 'clientReady', once: true,
-  execute(client, ctx) { console.log(`\n✅ Ready | Cmds: ${ctx.commands.size} | Evts: ${ctx.events.size}\n`); }
+  execute(client, ctx) {
+    console.log(`\n✅ Ready | Cmds: ${ctx.commands.size} | Evts: ${ctx.events.size}\n`);
+    const statuses = [
+      { name: 'music', type: 2 },
+      { name: 'your vibes', type: 3 },
+      { name: '/help', type: 3 },
+    ];
+    let i = 0;
+    client.user.setPresence({ activities: [{ name: statuses[0].name, type: statuses[0].type }] });
+    setInterval(() => {
+      i = (i + 1) % statuses.length;
+      client.user.setPresence({ activities: [{ name: statuses[i].name, type: statuses[i].type }] });
+    }, 300000);
+  },
 };
 
 const processedMessages = new Set();
@@ -287,6 +300,7 @@ client.once('clientReady', async () => {
     if (!cm.commands.has(name)) {
       try {
         const w = systemMessages.warn(`Unknown command: \`${name}\``);
+        await msg.channel.sendTyping();
         const m = await msg.channel.send(w);
         if (w.autoDeleteMs) setTimeout(() => m.delete().catch(() => {}), w.autoDeleteMs);
       } catch {}
@@ -296,6 +310,7 @@ client.once('clientReady', async () => {
     if (r === false) return;
     if (r && r.id && r.channelId) return;
     if (r) try {
+      await msg.channel.sendTyping();
       const m = await msg.channel.send(r);
       if (r.autoDeleteMs) setTimeout(() => m.delete().catch(() => {}), r.autoDeleteMs);
     } catch (e) { console.error('Send error:', e.message); }
