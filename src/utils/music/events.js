@@ -99,6 +99,8 @@ export function attachMusicEvents(musicPlayer, client) {
       musicPlayer.queue.current = null;
       if (musicPlayer.queue.tracks.length > 0) {
         await musicPlayer.play(musicPlayer.queue.tracks[0]);
+      } else {
+        setMusicPresence(client, musicPlayer.guildId, null, false);
       }
     } catch {}
   });

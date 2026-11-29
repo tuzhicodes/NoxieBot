@@ -1,6 +1,7 @@
 import { getMusicPlayer, destroyPlayer } from '../player.js';
 import { buildNowPlaying, buildQueueCard, buildError, buildStoppedCard } from '../nowPlaying.js';
 import { MessageFlags } from 'discord.js';
+import emojiManager from '../../system/emoji.js';
 
 export async function handleMusicButton(interaction) {
   const parts = interaction.customId.split(':');
@@ -44,7 +45,7 @@ export async function handleMusicButton(interaction) {
         if (player.queue.current) player.queue.previous.unshift(player.queue.current);
         await player.play(prev, { replaceCurrent: true });
         await updateNowPlaying(interaction, player);
-        return respond({ content: '⏮️ Playing previous track' });
+        return respond({ content: `${emojiManager.get('music', 'prev')} Playing previous track` });
       }
 
       case 'playpause': {
@@ -65,7 +66,7 @@ export async function handleMusicButton(interaction) {
         if (!hasPrev) return respond(buildError('No previous track'));
         const prevTrack = player.queue.previous();
         if (prevTrack) await player.play(prevTrack);
-        return respond({ content: '⏮️ Previous' });
+        return respond({ content: `${emojiManager.get('music', 'prev')} Previous` });
       }
 
       case 'skip': {
@@ -76,7 +77,7 @@ export async function handleMusicButton(interaction) {
           return respond(buildError('No more tracks in queue'));
         }
         player.skip();
-        return respond({ content: '⏭️ Skipped' });
+        return respond({ content: `${emojiManager.get('music', 'next')} Skipped` });
       }
 
       case 'queue': {
@@ -88,7 +89,7 @@ export async function handleMusicButton(interaction) {
         const nextMode = modes[(modes.indexOf(player.loop) + 1) % modes.length];
         player.setLoop(nextMode);
         await updateNowPlaying(interaction, player);
-        return respond({ content: `🔁 Loop: **${nextMode}**` });
+        return respond({ content: `${emojiManager.get('music', 'loop')} Loop: **${nextMode}**` });
       }
 
       case 'noop': {

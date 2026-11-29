@@ -59,17 +59,18 @@ function buildNodesFromConfig() {
 loadNodesConfig();
 
 class MusicPlayer {
-  constructor(shoukakuPlayer, guildId, voiceId, textId) {
+  constructor(shoukakuPlayer, guildId, voiceId, textId, client) {
     this.shoukaku = shoukakuPlayer;
     this.guildId = guildId;
     this.voiceId = voiceId;
     this.textId = textId;
+    this.client = client;
     this.playing = false;
     this.paused = false;
-    this.loop = 'none';
     this.data = new Map();
     this.node = shoukakuPlayer.node;
     this.queue = getQueue(guildId);
+    this.loop = this.queue.loopMode || 'none';
 
     shoukakuPlayer.on('start', () => {
       this.playing = true;
@@ -80,6 +81,7 @@ class MusicPlayer {
     });
     shoukakuPlayer.on('paused', (paused) => {
       this.paused = paused;
+      this.playing = !paused;
     });
   }
 
@@ -311,7 +313,7 @@ export async function createPlayer(guildId, voiceId, textId, client) {
     channelId: voiceId,
     shardId: 0,
   });
-  const musicPlayer = new MusicPlayer(shoukakuPlayer, guildId, voiceId, textId);
+  const musicPlayer = new MusicPlayer(shoukakuPlayer, guildId, voiceId, textId, client);
   attachMusicEvents(musicPlayer, client);
   musicPlayers.set(guildId, musicPlayer);
   return musicPlayer;

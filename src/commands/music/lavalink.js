@@ -72,7 +72,7 @@ function buildStatsContainer(stats) {
     container.addSeparatorComponents((sep) =>
       sep.setSpacing(SeparatorSpacingSize.Small)
     );
-    const statusEmoji = n.connected ? '🟢' : '🔴';
+    const statusEmoji = n.connected ? emojiManager.get('music', 'online') : emojiManager.get('music', 'offline');
     container.addTextDisplayComponents((td) =>
       td.setContent(`${statusEmoji} **${n.name}** - ${n.status}\n-# > **Players: ${n.players.toLocaleString()} | CPU: ${n.cpu}% | RAM: ${(n.memory / 1024 / 1024).toFixed(2)}MB**`)
     );
@@ -203,12 +203,12 @@ export default {
           return systemMessages.error('Only the bot owner can reconnect Lavalink');
         }
 
-        await reply({ content: '🔄 Reconnecting to Lavalink nodes...', flags: MessageFlags.Ephemeral });
+        await reply({ content: `${emojiManager.get('main', 'loading')} Reconnecting to Lavalink nodes...`, flags: MessageFlags.Ephemeral });
         await reconnectPlayer(client);
         if (interaction) {
-          return interaction.followUp({ content: '✅ Reconnection attempted', flags: MessageFlags.Ephemeral });
+          return interaction.followUp({ content: `${emojiManager.get('main', 'tick')} Reconnection attempted`, flags: MessageFlags.Ephemeral });
         }
-        return msg.reply({ content: '✅ Reconnection attempted' });
+        return msg.reply({ content: `${emojiManager.get('main', 'tick')} Reconnection attempted` });
       }
 
       default:

@@ -16,7 +16,7 @@ function formatTime(ms) {
 function trackLine(track) {
   const title = track?.info?.title ?? 'Unknown';
   const uri = track?.info?.uri ?? '';
-  const duration = formatTime(track?.info?.duration ?? 0);
+  const duration = formatTime(track?.info?.duration ?? track?.info?.length ?? 0);
   return `**[${title}](${uri})** • ${duration}`;
 }
 
@@ -41,19 +41,24 @@ export function buildNowPlaying(player) {
   const container = new ContainerBuilder()
     .setAccentColor(0x00FFFF);
 
-  container
-    .addTextDisplayComponents((td) =>
-      td.setContent(`### ▶️ Now Playing`)
-    )
-    .addSectionComponents((section) => {
-      section.addTextDisplayComponents((td) =>
-        td.setContent(`**[${title}](${uri})**\n\n> **${author} • \`${formatTime(duration)}\`**\n> **Request :** <@${track?.info?.requester ?? 'Unknown'}>`)
-      );
-      if (artwork) {
-        section.setThumbnailAccessory((thumb) => thumb.setURL(artwork));
-      }
+  const npEmoji = emojiManager.get('music', 'nowplaying');
+  const body = `**[${title}](${uri})**\n\n> **${author} • \`${formatTime(duration)}\`**\n> **Request :** <@${track?.info?.requester ?? 'Unknown'}>`;
+
+  container.addTextDisplayComponents((td) =>
+    td.setContent(`### ${npEmoji} Now Playing`)
+  );
+
+  if (artwork) {
+    container.addSectionComponents((section) => {
+      section.addTextDisplayComponents((td) => td.setContent(body));
+      section.setThumbnailAccessory((thumb) => thumb.setURL(artwork));
       return section;
-    })
+    });
+  } else {
+    container.addTextDisplayComponents((td) => td.setContent(body));
+  }
+
+  container
     .addSeparatorComponents((sb) => sb.setSpacing(SeparatorSpacingSize.Large))
     .addActionRowComponents((arb) =>
       arb.setComponents(
@@ -93,6 +98,9 @@ export function buildNowPlaying(player) {
 
 export function buildQueueCard(player, page = 1) {
   const dot = emojiManager.get('main', 'dot');
+  const queueEmoji = emojiManager.get('music', 'queue');
+  const playEmoji = emojiManager.get('music', 'play');
+  const requestEmoji = emojiManager.get('music', 'requester');
   const guildId = player.guildId;
   const perPage = 10;
 
@@ -108,12 +116,12 @@ export function buildQueueCard(player, page = 1) {
   const container = new ContainerBuilder()
     .setAccentColor(0x00FFFF)
     .addTextDisplayComponents((td) =>
-      td.setContent(`### 📋 Queue • ${total} in queue • Page ${page}/${totalPages}`)
+      td.setContent(`### ${queueEmoji} Queue • ${total} in queue • Page ${page}/${totalPages}`)
     );
 
   if (current) {
     container.addTextDisplayComponents((td) =>
-      td.setContent(`${dot} ▶️ Now: ${trackLine(current)}`)
+      td.setContent(`${dot} ${playEmoji} Now: ${trackLine(current)}`)
     );
   }
 
@@ -123,7 +131,7 @@ export function buildQueueCard(player, page = 1) {
     );
   } else {
     const lines = slice.map((track, i) =>
-      `\`${start + i + 1}.\` ${trackLine(track)} • 📥 ${track?.info?.requesterTag ?? 'Unknown'}`
+      `\`${start + i + 1}.\` ${trackLine(track)} • ${requestEmoji} ${track?.info?.requesterTag ?? 'Unknown'}`
     ).join('\n');
     container.addTextDisplayComponents((td) =>
       td.setContent(lines)
@@ -137,25 +145,25 @@ export function buildQueueCard(player, page = 1) {
         new ButtonBuilder()
           .setCustomId(`music:qpage:1:${guildId}`)
           .setLabel('First')
-          .setEmoji('⏪')
+          .setEmoji(emojiManager.get('button', 'first'))
           .setStyle(ButtonStyle.Secondary)
           .setDisabled(page <= 1),
         new ButtonBuilder()
           .setCustomId(`music:qpage:${page - 1}:${guildId}`)
           .setLabel('Prev')
-          .setEmoji('◀️')
+          .setEmoji(emojiManager.get('button', 'back'))
           .setStyle(ButtonStyle.Secondary)
           .setDisabled(page <= 1),
         new ButtonBuilder()
           .setCustomId(`music:qpage:${page + 1}:${guildId}`)
           .setLabel('Next')
-          .setEmoji('▶️')
+          .setEmoji(emojiManager.get('button', 'next'))
           .setStyle(ButtonStyle.Secondary)
           .setDisabled(page >= totalPages),
         new ButtonBuilder()
           .setCustomId(`music:qpage:${totalPages}:${guildId}`)
           .setLabel('Last')
-          .setEmoji('⏩')
+          .setEmoji(emojiManager.get('button', 'last'))
           .setStyle(ButtonStyle.Secondary)
           .setDisabled(page >= totalPages)
       )
@@ -171,7 +179,7 @@ export function buildStoppedCard(guildId) {
   const container = new ContainerBuilder()
     .setAccentColor(0x00FFFF)
     .addTextDisplayComponents((td) =>
-      td.setContent(`⏹️ **Stopped**`)
+      td.setContent(`${emojiManager.get('music', 'stop')} **Stopped**`)
     )
     .addSeparatorComponents((sb) => sb.setSpacing(SeparatorSpacingSize.Large))
     .addActionRowComponents((arb) =>
