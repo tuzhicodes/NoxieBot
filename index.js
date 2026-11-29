@@ -92,17 +92,7 @@ const readyEvent = {
   name: 'clientReady', once: true,
   execute(client, ctx) {
     console.log(`\n✅ Ready | Cmds: ${ctx.commands.size} | Evts: ${ctx.events.size}\n`);
-    const statuses = [
-      { name: 'music', type: 2 },
-      { name: 'your vibes', type: 3 },
-      { name: '/help', type: 3 },
-    ];
-    let i = 0;
-    client.user.setPresence({ activities: [{ name: statuses[0].name, type: statuses[0].type }] });
-    setInterval(() => {
-      i = (i + 1) % statuses.length;
-      client.user.setPresence({ activities: [{ name: statuses[i].name, type: statuses[i].type }] });
-    }, 300000);
+    client.user.setPresence({ activities: [{ name: '<a:play:1576571763536560128> No playing - use /play', type: 2 }] });
   },
 };
 

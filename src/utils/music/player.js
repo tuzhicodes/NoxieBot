@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { attachMusicEvents } from './events.js';
 import { getQueue } from './queue.js';
+import emojiManager from '../system/emoji.js';
 
 const LAVALINK_CONFIG_FILE = path.resolve('config/data/lavalink.json');
 const MAX_NODES = 5;
@@ -333,6 +334,17 @@ export async function destroyPlayer(guildId) {
     } catch {}
     shoukakuClient.leaveVoiceChannel(guildId);
   }
+}
+
+export function setMusicPresence(title, playing) {
+  try {
+    if (!boundClient) return;
+    const emoji = emojiManager.get('music', 'status');
+    const activity = playing
+      ? `${emoji} ${title}`
+      : `${emoji} No playing - use /play`;
+    boundClient.user.setPresence({ activities: [{ name: activity, type: 2 }] });
+  } catch {}
 }
 
 export function isPlayerReady() {

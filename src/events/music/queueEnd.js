@@ -1,12 +1,14 @@
 import { getPlayer } from '../../utils/music/player.js';
 import { getQueue, deleteQueue } from '../../utils/music/queue.js';
 import { systemMessages } from '../../utils/system/message.js';
+import { setMusicPresence } from '../../utils/music/player.js';
 
 export default {
   name: 'queueEnd',
   async execute(player, payload) {
     const queue = getQueue(player.guildId);
 
+    setMusicPresence(player.client, null, false);
     queue.clearNowPlayingMessage();
 
     const textChannel = player.client.channels.cache.find(
