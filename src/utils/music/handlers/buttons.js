@@ -54,7 +54,10 @@ export async function handleMusicButton(interaction) {
           player.pause(false);
         }
         await updateNowPlaying(interaction, player);
-        return respond({ content: player.playing ? '▶️ Resumed' : '⏸️ Paused' });
+        try {
+          if (!interaction.deferred && !interaction.replied) await interaction.deferUpdate();
+        } catch {}
+        return false;
       }
 
       case 'previous': {
