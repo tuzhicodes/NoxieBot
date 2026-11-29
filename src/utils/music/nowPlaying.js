@@ -47,7 +47,7 @@ export function buildNowPlaying(player) {
     )
     .addSectionComponents((section) => {
       section.addTextDisplayComponents((td) =>
-        td.setContent(`**[${title}](${uri})**\n👤 ${author} • \`${formatTime(duration)}\``)
+        td.setContent(`**[${title}](${uri})**\n\n> ${author}\n\`${formatTime(duration)}\``)
       );
       if (artwork) {
         section.setThumbnailAccessory((thumb) => thumb.setURL(artwork));
