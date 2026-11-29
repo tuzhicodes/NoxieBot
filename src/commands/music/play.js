@@ -141,7 +141,7 @@ export default {
       const container = new ContainerBuilder()
         .setAccentColor(0x00FFFF)
         .addTextDisplayComponents((td) =>
-          td.setContent(`${tick} **Added to queue:** [${track.info.title}](${track.info.uri}) • 👤 ${track.info.author}`)
+          td.setContent(`${tick} **Added to queue:** [${track.info.title}](${track.info.uri})`)
         );
 
       return reply({
