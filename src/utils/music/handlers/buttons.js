@@ -88,7 +88,7 @@ export async function handleMusicButton(interaction) {
 
       case 'stop': {
         await player.destroy();
-        return respond(buildError('⏹️ Player stopped and queue cleared'));
+        return respond(buildError('Player stopped and queue cleared'));
       }
 
       default:
