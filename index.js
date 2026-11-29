@@ -173,11 +173,16 @@ const SLASH_HASH_FILE = 'config/.slash_hash';
 
 const TEST_GUILD_ID = process.env.TEST_GUILD_ID || null;
 
+function getUniqueSlashCommands(commands) {
+  const map = new Map();
+  for (const c of commands.values()) {
+    if (c.slashData && !map.has(c.name)) map.set(c.name, c);
+  }
+  return Array.from(map.values()).map(c => c.slashData.toJSON());
+}
+
 function getSlashHash(commands) {
-  const cmds = Array.from(commands.values())
-    .filter(c => c.slashData)
-    .map(c => c.slashData.toJSON());
-  return crypto.createHash('sha256').update(JSON.stringify(cmds)).digest('hex');
+  return crypto.createHash('sha256').update(JSON.stringify(getUniqueSlashCommands(commands))).digest('hex');
 }
 
 function loadSlashHash() {
@@ -201,7 +206,7 @@ client.once('clientReady', async () => {
     const newHash = getSlashHash(cm.commands);
     const oldHash = loadSlashHash();
     if (newHash !== oldHash) {
-      const cmds = Array.from(cm.commands.values()).filter(c => c.slashData).map(c => c.slashData.toJSON());
+      const cmds = getUniqueSlashCommands(cm.commands);
       if (cmds.length) {
         try {
           if (TEST_GUILD_ID) {
