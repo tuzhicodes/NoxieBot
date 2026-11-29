@@ -56,9 +56,11 @@ export async function handleMusicButton(interaction) {
       }
 
       case 'skip': {
-        if (player.queue.tracks.length === 0) {
-          await player.destroy();
-          return respond(buildError('Queue ended'));
+        const isLastTrack = player.queue.currentIndex >= player.queue.tracks.length - 1
+          && player.queue.loopMode === 'none';
+        if (player.queue.tracks.length === 0 || isLastTrack) {
+          player.skip();
+          return respond(buildError('No more tracks in queue'));
         }
         player.skip();
         return respond({ content: '⏭️ Skipped' });

@@ -51,7 +51,15 @@ export default {
     musicPlayer.skip();
 
     if (isLastTrack) {
-      return false;
+      const msg2 = systemMessages.warn('No more tracks in queue');
+      const reply = async (payload) => {
+        if (interaction) {
+          if (interaction.replied || interaction.deferred) return interaction.editReply(payload);
+          return interaction.reply(payload);
+        }
+        return msg.reply(payload);
+      };
+      return reply(msg2);
     }
 
     const container = new ContainerBuilder()
