@@ -14,8 +14,6 @@ export default {
       c => c.guild?.id === player.guildId && c.isTextBased()
     );
 
-    // Silently skip unavailable tracks instead of spamming the channel
-
     const nextTrack = queue.next();
 
     if (!nextTrack) {
