@@ -59,7 +59,7 @@ export function buildNowPlaying(player) {
       arb.setComponents(
         new ButtonBuilder()
           .setCustomId(`music:previous:${guildId}`)
-          .setEmoji('⏮️')
+          .setEmoji(emojiManager.get('music', 'prev'))
           .setStyle(ButtonStyle.Secondary)
           .setDisabled(!hasPrev),
         new ButtonBuilder()
@@ -68,7 +68,7 @@ export function buildNowPlaying(player) {
           .setStyle(playPauseStyle),
         new ButtonBuilder()
           .setCustomId(`music:skip:${guildId}`)
-          .setEmoji('⏭️')
+          .setEmoji(emojiManager.get('music', 'next'))
           .setStyle(ButtonStyle.Secondary)
           .setDisabled(!hasNext),
         new ButtonBuilder()
@@ -78,7 +78,8 @@ export function buildNowPlaying(player) {
         new ButtonBuilder()
           .setCustomId(`music:noop:${guildId}`)
           .setEmoji(emojiManager.get('music', 'noop'))
-          .setLabel('More')
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(true)
           .setStyle(ButtonStyle.Secondary)
           .setDisabled(true)
       )

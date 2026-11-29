@@ -13,7 +13,6 @@ export default {
 
     setMusicPresence(player.client, track?.info?.title ?? 'Unknown', true);
 
-    queue.setNowPlayingMessage(null, null);
     try {
       const nowPlaying = buildNowPlaying(track, queue, guildPlayer);
 
