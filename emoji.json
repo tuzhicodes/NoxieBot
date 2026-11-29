@@ -2,7 +2,7 @@
   "colour": {
     "main": "00FFFF",
     "error": "FF0000",
-    "warn": "FEE75C",
+    "warn": "FFD700",
     "cooldown": "95A5A6"
   },
   "main": {
