@@ -125,6 +125,15 @@ export default {
       }
     }
 
+    if (autoPlayed) {
+      if (interaction) {
+        try {
+          if (interaction.deferred || interaction.replied) await interaction.deleteReply();
+        } catch {}
+      }
+      return false;
+    }
+
     const reply = async (payload) => {
       if (interaction) {
         if (interaction.replied || interaction.deferred) return interaction.editReply(payload);
