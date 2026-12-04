@@ -47,7 +47,7 @@ export default {
     const t = Date.now();
     const loading = emojiManager.get('main', 'loading');
     const container = new ContainerBuilder()
-      .setAccentColor(0x00FFFF)
+      .setAccentColor(emojiManager.colour('main'))
       .addTextDisplayComponents((td) =>
         td.setContent(`${loading} Pinging...`)
       );
@@ -60,16 +60,17 @@ export default {
     }
 
     const messageLatency = Date.now() - t;
-    const websocket = client?.ws?.ping ?? 0;
+    const websocket = client?.ws?.ping ?? -1;
 
     if (messageLatency < 0) return systemMessages.warn('Invalid latency detected');
 
+    const wsText = websocket >= 0 ? `\`${websocket}ms\`` : '`N/A`';
     const resultContainer = new ContainerBuilder()
-      .setAccentColor(0x00FFFF)
+      .setAccentColor(emojiManager.colour('main'))
       .addTextDisplayComponents((td) =>
         td.setContent(
           `${dot} **Message: \`${messageLatency}ms\`**\n` +
-          `${dot} **WebSocket: \`${websocket}ms\`**`
+          `${dot} **WebSocket: ${wsText}**`
         )
       );
 

@@ -2,15 +2,18 @@ import {
   SlashCommandBuilder,
   MessageFlags,
   ContainerBuilder,
-  TextDisplayBuilder,
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
-  SeparatorBuilder,
   SeparatorSpacingSize,
 } from 'discord.js';
 import { systemMessages } from '../../utils/system/message.js';
-import { getPlayer, getNodesConfig, addNode, removeNode, reconnectPlayer, isPlayerReady } from '../../utils/music/player.js';
+import {
+  getPlayer,
+  getNodesConfig,
+  addNode,
+  removeNode,
+  reconnectPlayer,
+  waitForNode,
+  getConnectedNodeCount,
+} from '../../utils/music/player.js';
 import emojiManager from '../../utils/system/emoji.js';
 
 export const slashData = new SlashCommandBuilder()
@@ -40,7 +43,8 @@ export const slashData = new SlashCommandBuilder()
   );
 
 function isOwner(userId) {
-  return userId === process.env.OWNER_ID;
+  const owners = (process.env.OWNER_ID || '').split(',').map(s => s.trim()).filter(Boolean);
+  return owners.includes(userId);
 }
 
 function buildStatsContainer(stats) {
@@ -48,7 +52,7 @@ function buildStatsContainer(stats) {
   const loading = emojiManager.get('main', 'loading');
 
   const container = new ContainerBuilder()
-    .setAccentColor(0x00FFFF)
+    .setAccentColor(emojiManager.colour('main'))
     .addTextDisplayComponents((td) =>
       td.setContent(`### ${loading} Lavalink Stats`)
     );
@@ -60,12 +64,12 @@ function buildStatsContainer(stats) {
     container.addTextDisplayComponents((td) =>
       td.setContent(`${dot} Nodes configured: ${stats.nodesConfig}/5`)
     );
-    return { components: [container], flags: MessageFlags.IsComponentsV2 };
+    return { components: [container], flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } };
   }
 
   const allConnected = stats.onlineNodes === stats.totalNodes && stats.totalNodes > 0;
   container.addTextDisplayComponents((td) =>
-    td.setContent(`${dot} Status: **${allConnected ? 'Connected' : 'Disconnected'}** • ${stats.onlineNodes}/${stats.totalNodes} Online`)
+    td.setContent(`${dot} Status: **${allConnected ? 'Connected' : stats.onlineNodes > 0 ? 'Partial' : 'Disconnected'}** • ${stats.onlineNodes}/${stats.totalNodes} Online`)
   );
 
   stats.nodes.forEach((n) => {
@@ -82,7 +86,14 @@ function buildStatsContainer(stats) {
     td.setContent(`${dot} Total players: ${stats.totalPlayers.toLocaleString()} | Nodes: ${stats.nodesConfig}/5`)
   );
 
-  return { components: [container], flags: MessageFlags.IsComponentsV2 };
+  return { components: [container], flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } };
+}
+
+function buildStatusContainer(text) {
+  const container = new ContainerBuilder()
+    .setAccentColor(emojiManager.colour('main'))
+    .addTextDisplayComponents((td) => td.setContent(text));
+  return { components: [container], flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } };
 }
 
 export default {
@@ -95,7 +106,6 @@ export default {
     const msg = context?.message;
     const interaction = context?.interaction;
     const guild = msg?.guild ?? interaction?.guild;
-    const channel = msg?.channel ?? interaction?.channel;
     const user = msg?.author ?? interaction?.user;
 
     if (!guild) {
@@ -104,7 +114,7 @@ export default {
 
     const subcommand = interaction
       ? interaction.options.getSubcommand()
-      : (args[0] || (context.triggeredBy ? this.aliases?.[context.triggeredBy] : null));
+      : (args[0]?.toLowerCase() || (context.triggeredBy ? this.aliases?.[context.triggeredBy] : null));
 
     const reply = async (payload) => {
       if (interaction) {
@@ -112,6 +122,11 @@ export default {
         return interaction.reply(payload);
       }
       return msg.reply(payload);
+    };
+
+    const edit = async (message, payload) => {
+      if (interaction) return interaction.editReply(payload);
+      return message.edit(payload);
     };
 
     switch (subcommand) {
@@ -122,12 +137,12 @@ export default {
 
         const name = interaction?.options.getString('name') ?? args[1];
         const host = interaction?.options.getString('host') ?? args[2];
-        const port = interaction?.options.getInteger('port') ?? parseInt(args[3]);
+        const port = interaction?.options.getInteger('port') ?? parseInt(args[3], 10);
         const password = interaction?.options.getString('password') ?? args[4];
         const secure = interaction?.options.getBoolean('secure') ?? (args[5] === 'true');
 
-        if (!name || !host || !port || !password) {
-          return systemMessages.error('Usage: /lavalink add <name> <host> <port> <password> [secure]');
+        if (!name || !host || !Number.isInteger(port) || port < 1 || port > 65535 || !password) {
+          return systemMessages.error('Usage: /lavalink add <name> <host> <port (1-65535)> <password> [secure]');
         }
 
         const config = { name, host, port, password, secure };
@@ -137,7 +152,7 @@ export default {
           return systemMessages.error(e.message);
         }
 
-        return systemMessages.warn(`Added Lavalink node: **${name}**`);
+        return systemMessages.success(`Added Lavalink node: **${name}**`);
       }
 
       case 'remove': {
@@ -155,30 +170,32 @@ export default {
         if (!removed) {
           return systemMessages.error(`Node **${name}** not found`);
         }
-        return systemMessages.warn(`Removed Lavalink node: **${name}**`);
+        return systemMessages.success(`Removed Lavalink node: **${name}**`);
       }
 
       case 'stats': {
         const player = getPlayer();
         const nodesConfig = getNodesConfig();
-        let nodes = [];
-        let connected = false;
+        const nodes = [];
         let totalPlayers = 0;
         let onlineNodes = 0;
 
         if (player && player.nodes) {
-          connected = true;
           for (const [name, node] of player.nodes) {
-            let isConnected = node.state === 1;
+            const isConnected = node.state === 1;
             let nodeStats = node.stats || {};
 
-            try {
-              const restStats = await node.rest.stats();
-              if (restStats) {
-                nodeStats = restStats;
-                isConnected = true;
-              }
-            } catch {}
+            if (isConnected) {
+              try {
+                const restStats = await Promise.race([
+                  node.rest.stats(),
+                  new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 3000)),
+                ]);
+                if (restStats) {
+                  nodeStats = restStats;
+                }
+              } catch {}
+            }
 
             const nodePlayers = nodeStats.players ?? 0;
             if (isConnected) onlineNodes++;
@@ -187,15 +204,15 @@ export default {
               connected: isConnected,
               status: isConnected ? 'Online' : 'Offline',
               players: nodePlayers,
-              cpu: Math.min(100, Math.max(0, Math.round((nodeStats.cpu?.systemLoad ?? 0) * 10) / 10)),
+              cpu: Math.min(100, Math.max(0, Math.round((nodeStats.cpu?.systemLoad ?? 0) * 1000) / 10)),
               memory: nodeStats.memory?.used ?? 0,
             });
             totalPlayers += nodePlayers;
           }
         }
 
-        const statsData = { connected, nodes, totalPlayers, nodesConfig: nodesConfig.length, onlineNodes, totalNodes: nodes.length };
-        return reply(buildStatsContainer(statsData));
+        const statsData = { nodes, totalPlayers, nodesConfig: nodesConfig.length, onlineNodes, totalNodes: nodes.length };
+        return buildStatsContainer(statsData);
       }
 
       case 'reconnect': {
@@ -203,12 +220,16 @@ export default {
           return systemMessages.error('Only the bot owner can reconnect Lavalink');
         }
 
-        await reply({ content: `${emojiManager.get('main', 'loading')} Reconnecting to Lavalink nodes...`, flags: MessageFlags.Ephemeral });
+        const sent = await reply(buildStatusContainer(`${emojiManager.get('main', 'loading')} Reconnecting to Lavalink nodes...`));
         await reconnectPlayer(client);
-        if (interaction) {
-          return interaction.followUp({ content: `${emojiManager.get('main', 'tick')} Reconnection attempted`, flags: MessageFlags.Ephemeral });
-        }
-        return msg.reply({ content: `${emojiManager.get('main', 'tick')} Reconnection attempted` });
+        await waitForNode(5000);
+        const online = getConnectedNodeCount();
+        const total = getNodesConfig().length;
+        const resultText = online > 0
+          ? `${emojiManager.get('main', 'tick')} Reconnected • **${online}/${total}** node(s) online`
+          : `${emojiManager.get('main', 'warn')} Reconnection attempted • **0/${total}** node(s) online`;
+        await edit(sent, buildStatusContainer(resultText)).catch(() => {});
+        return false;
       }
 
       default:

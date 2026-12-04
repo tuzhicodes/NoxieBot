@@ -2,13 +2,24 @@ import {
   SlashCommandBuilder,
   MessageFlags,
   ContainerBuilder,
-  TextDisplayBuilder,
+  PermissionFlagsBits,
 } from 'discord.js';
 import { search } from '../../utils/music/search.js';
-import { getPlayer, getConnectedNodeCount, waitForNode, getNodesConfig, createPlayer, getMusicPlayer } from '../../utils/music/player.js';
-import { getQueue } from '../../utils/music/queue.js';
+import {
+  getPlayer,
+  getConnectedNodeCount,
+  waitForNode,
+  getNodesConfig,
+  createPlayer,
+  getMusicPlayer,
+  destroyPlayer,
+} from '../../utils/music/player.js';
 import { systemMessages } from '../../utils/system/message.js';
 import emojiManager from '../../utils/system/emoji.js';
+
+function safeMarkdownUrl(str) {
+  return String(str).replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\s/g, '%20');
+}
 
 export const slashData = new SlashCommandBuilder()
   .setName('play')
@@ -36,7 +47,6 @@ export default {
     }
 
     let voiceChannel = null;
-
     if (msg) {
       voiceChannel = msg.member?.voice?.channel;
     } else if (interaction) {
@@ -48,9 +58,21 @@ export default {
       return systemMessages.error('You must be in a voice channel to use this command');
     }
 
-    const query = interaction
+    const me = guild.members.me ?? await guild.members.fetchMe().catch(() => null);
+    const perms = me ? voiceChannel.permissionsFor(me) : null;
+    if (perms) {
+      if (!perms.has(PermissionFlagsBits.ViewChannel) || !perms.has(PermissionFlagsBits.Connect)) {
+        return systemMessages.error(`I don't have permission to join <#${voiceChannel.id}>`);
+      }
+      if (!voiceChannel.isStage?.() && !perms.has(PermissionFlagsBits.Speak)) {
+        return systemMessages.error(`I don't have permission to speak in <#${voiceChannel.id}>`);
+      }
+    }
+
+    const rawQuery = interaction
       ? interaction.options.getString('query')
       : args.join(' ');
+    const query = (rawQuery || '').trim();
 
     if (!query) {
       return systemMessages.error('Please provide a song name or URL');
@@ -58,7 +80,7 @@ export default {
 
     const shoukaku = getPlayer();
     if (!shoukaku) {
-      return systemMessages.error('Music player not initialized. Lavalink server may not be connected. Check console for errors.');
+      return systemMessages.error('Music player not initialized. Lavalink server may not be connected.');
     }
 
     if (getConnectedNodeCount() === 0) {
@@ -72,6 +94,31 @@ export default {
     }
 
     let guildPlayer = getMusicPlayer(guild.id);
+    const botVoiceId = me?.voice?.channelId ?? null;
+
+    if (guildPlayer && botVoiceId && botVoiceId !== voiceChannel.id) {
+      const botVc = guild.channels.cache.get(botVoiceId);
+      const listeners = botVc?.members?.filter(m => !m.user.bot).size ?? 0;
+      if (listeners > 0 && (guildPlayer.playing || guildPlayer.paused || guildPlayer.queue.current)) {
+        return systemMessages.error(`I'm already playing music in <#${botVoiceId}>`);
+      }
+    }
+
+    let tracks;
+    try {
+      tracks = await search(query, user);
+    } catch (e) {
+      return systemMessages.error(e.message || 'Search failed');
+    }
+
+    if (!tracks || tracks.length === 0) {
+      return systemMessages.error('No results found');
+    }
+
+    if (guildPlayer && !botVoiceId) {
+      await destroyPlayer(guild.id).catch(() => {});
+      guildPlayer = null;
+    }
 
     if (!guildPlayer) {
       try {
@@ -80,94 +127,92 @@ export default {
         return systemMessages.error(`Failed to join voice channel: ${e.message}`);
       }
     } else if (guildPlayer.voiceId !== voiceChannel.id) {
-      try {
-        guildPlayer.setVoiceChannel(voiceChannel.id);
-      } catch (e) {
-        return systemMessages.error(`Failed to move to your voice channel: ${e.message}`);
+      const moved = guildPlayer.setVoiceChannel(voiceChannel.id);
+      if (!moved) {
+        return systemMessages.error('Failed to move to your voice channel');
       }
     }
 
-    const queue = getQueue(guild.id);
-    if (queue.tracks.length >= 100) {
+    const leaveTimer = guildPlayer.data.get('leaveTimer');
+    if (leaveTimer) {
+      clearTimeout(leaveTimer);
+      guildPlayer.data.delete('leaveTimer');
+    }
+
+    const activeQueue = guildPlayer.queue;
+    const wasIdle = !guildPlayer.playing && !guildPlayer.paused && !guildPlayer.data.get('starting');
+
+    if (wasIdle) {
+      activeQueue.tracks = [];
+      activeQueue.previous = [];
+      activeQueue.currentIndex = 0;
+    }
+
+    const added = activeQueue.addMultiple(tracks);
+    if (added === 0) {
       return systemMessages.error('Queue is full (max 100 tracks)');
     }
 
-    let tracks;
-    try {
-      tracks = await search(query, user);
-    } catch (e) {
-      return systemMessages.error(`Search failed: ${e.message}`);
-    }
-
-    if (!tracks || tracks.length === 0) {
-      return systemMessages.error('No results found');
-    }
-
-    const oldLength = queue.tracks.length;
-    const added = queue.addMultiple(tracks);
-    const wasEmpty = queue.tracks.length === added;
-    const shouldAutoPlay = (wasEmpty || queue.tracks.length > 0) && !guildPlayer.playing && !guildPlayer.paused;
+    const shouldAutoPlay = wasIdle;
 
     let autoPlayed = false;
     if (shouldAutoPlay) {
-      if (queue.currentIndex >= oldLength - 1) {
-        queue.currentIndex = oldLength;
-        queue.save();
-      }
-      const firstTrack = queue.getCurrent();
-      if (firstTrack) {
-        try {
+      guildPlayer.data.set('starting', true);
+      try {
+        guildPlayer.textId = channel.id;
+        activeQueue.currentIndex = Math.max(0, activeQueue.tracks.length - added);
+        activeQueue.save();
+        const firstTrack = activeQueue.getCurrent();
+        if (firstTrack) {
           await guildPlayer.play(firstTrack);
           autoPlayed = true;
-        } catch (e) {
-          return systemMessages.error(`Failed to play: ${e.message}`);
         }
+      } catch (e) {
+        return systemMessages.error(`Failed to play: ${e.message}`);
+      } finally {
+        guildPlayer.data.delete('starting');
       }
     }
 
     if (autoPlayed) {
       if (interaction) {
-        try {
-          if (interaction.deferred || interaction.replied) await interaction.deleteReply();
-        } catch {}
+        await interaction.deleteReply().catch(() => {});
       }
       return false;
     }
 
-    const reply = async (payload) => {
-      if (interaction) {
-        if (interaction.replied || interaction.deferred) return interaction.editReply(payload);
-        return interaction.reply(payload);
-      }
-      return msg.reply(payload);
-    };
-
     const tick = emojiManager.get('main', 'tick');
-    const dot = emojiManager.get('main', 'dot');
+    const accent = emojiManager.colour('main');
 
     if (added === 1) {
       const track = tracks[0];
+      const title = String(track.info.title || 'Unknown').replace(/[\[\]]/g, '');
+      const label = track.info.uri ? `[${title}](${safeMarkdownUrl(track.info.uri)})` : title;
       const container = new ContainerBuilder()
-        .setAccentColor(0x00FFFF)
+        .setAccentColor(accent)
         .addTextDisplayComponents((td) =>
-          td.setContent(`${tick} **Added to queue:** [${track.info.title}](${track.info.uri})`)
+          td.setContent(`${tick} **Added to queue:** ${label}`)
         );
 
-      return reply({
+      return {
         components: [container],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-      });
-    } else {
-      const container = new ContainerBuilder()
-        .setAccentColor(0x00FFFF)
-        .addTextDisplayComponents((td) =>
-          td.setContent(`${tick} **Added ${added} tracks to queue**`)
-        );
-
-      return reply({
-        components: [container],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-      });
+        flags: MessageFlags.IsComponentsV2,
+        allowedMentions: { parse: [] },
+        autoDeleteMs: 15000,
+      };
     }
+
+    const container = new ContainerBuilder()
+      .setAccentColor(accent)
+      .addTextDisplayComponents((td) =>
+        td.setContent(`${tick} **Added ${added} tracks to queue**`)
+      );
+
+    return {
+      components: [container],
+      flags: MessageFlags.IsComponentsV2,
+      allowedMentions: { parse: [] },
+      autoDeleteMs: 15000,
+    };
   },
 };

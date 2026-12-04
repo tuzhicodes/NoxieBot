@@ -2,10 +2,9 @@ import {
   SlashCommandBuilder,
   MessageFlags,
   ContainerBuilder,
-  TextDisplayBuilder,
 } from 'discord.js';
 import { getPlayer, getMusicPlayer, destroyPlayer } from '../../utils/music/player.js';
-import { getQueue } from '../../utils/music/queue.js';
+import { markNowPlayingStopped } from '../../utils/music/nowPlaying.js';
 import { systemMessages } from '../../utils/system/message.js';
 import emojiManager from '../../utils/system/emoji.js';
 
@@ -22,7 +21,6 @@ export default {
     const msg = context?.message;
     const interaction = context?.interaction;
     const guild = msg?.guild ?? interaction?.guild;
-    const channel = msg?.channel ?? interaction?.channel;
     const user = msg?.author ?? interaction?.user;
 
     if (!guild) {
@@ -39,28 +37,37 @@ export default {
       return systemMessages.error('No active player in this server');
     }
 
-    const queue = getQueue(guild.id);
-    queue.clear();
+    let memberVoice = null;
+    if (msg) {
+      memberVoice = msg.member?.voice?.channel;
+    } else if (interaction) {
+      const member = await guild.members.fetch(user.id).catch(() => null);
+      memberVoice = member?.voice?.channel ?? guild.voiceStates.cache.get(user.id)?.channel ?? null;
+    }
 
-    await destroyPlayer(guild.id);
+    const botVoice = guild.members.me?.voice?.channel;
+    if (!memberVoice || (botVoice && memberVoice.id !== botVoice.id)) {
+      return systemMessages.error(
+        botVoice
+          ? `You must be in <#${botVoice.id}> to use this command`
+          : 'You must be in a voice channel to use this command'
+      );
+    }
+
+    await markNowPlayingStopped(musicPlayer, client);
+    await destroyPlayer(guild.id, { keepStoppedCard: true });
 
     const container = new ContainerBuilder()
-      .setAccentColor(0x00FFFF)
+      .setAccentColor(emojiManager.colour('main'))
       .addTextDisplayComponents((td) =>
         td.setContent(`${emojiManager.get('main', 'tick')} **Stopped** • Queue cleared • Left voice channel`)
       );
 
-    const reply = async (payload) => {
-      if (interaction) {
-        if (interaction.replied || interaction.deferred) return interaction.editReply(payload);
-        return interaction.reply(payload);
-      }
-      return msg.reply(payload);
-    };
-
-    return reply({
+    return {
       components: [container],
-      flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-    });
+      flags: MessageFlags.IsComponentsV2,
+      allowedMentions: { parse: [] },
+      autoDeleteMs: 10000,
+    };
   },
 };
