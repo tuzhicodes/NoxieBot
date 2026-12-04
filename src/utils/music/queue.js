@@ -27,11 +27,12 @@ export class Queue {
     try {
       if (fs.existsSync(this.filePath)) {
         const data = JSON.parse(fs.readFileSync(this.filePath, 'utf8'));
-        this.tracks = data.tracks || [];
-        this.previous = data.previous || [];
-        this.currentIndex = data.currentIndex || 0;
-        this.loopMode = data.loopMode || 'none';
-        this.volume = data.volume || 100;
+        this.tracks = Array.isArray(data.tracks) ? data.tracks : [];
+        this.previous = Array.isArray(data.previous) ? data.previous : [];
+        this.loopMode = ['none', 'track', 'queue'].includes(data.loopMode) ? data.loopMode : 'none';
+        const idx = Number.isInteger(data.currentIndex) ? data.currentIndex : 0;
+        this.currentIndex = Math.min(Math.max(0, idx), this.tracks.length);
+        this.volume = typeof data.volume === 'number' ? data.volume : 100;
         this.nowPlayingMessageId = data.nowPlayingMessageId || null;
         this.nowPlayingChannelId = data.nowPlayingChannelId || null;
         this.lastUpdated = data.lastUpdated || Date.now();
@@ -69,7 +70,19 @@ export class Queue {
     }
   }
 
+  trimHistory(needed = 1) {
+    if (this.loopMode === 'queue' || this.currentIndex <= 0) return;
+    const free = MAX_QUEUE_SIZE - this.tracks.length;
+    if (free >= needed) return;
+    const toRemove = Math.min(this.currentIndex, needed - free);
+    if (toRemove > 0) {
+      this.tracks.splice(0, toRemove);
+      this.currentIndex -= toRemove;
+    }
+  }
+
   add(track) {
+    this.trimHistory(1);
     if (this.tracks.length >= MAX_QUEUE_SIZE) {
       throw new Error(`Queue is full (max ${MAX_QUEUE_SIZE} tracks)`);
     }
@@ -79,23 +92,27 @@ export class Queue {
   }
 
   addMultiple(tracks) {
-    const available = MAX_QUEUE_SIZE - this.tracks.length;
+    if (!Array.isArray(tracks) || tracks.length === 0) return 0;
+    this.trimHistory(tracks.length);
+    const available = Math.max(0, MAX_QUEUE_SIZE - this.tracks.length);
     const toAdd = tracks.slice(0, available);
+    if (toAdd.length === 0) return 0;
     this.tracks.push(...toAdd);
     this.save();
     return toAdd.length;
   }
 
-  next() {
+  next(forceSkip = false) {
     if (this.tracks.length === 0) return null;
 
-    if (this.loopMode === 'track') {
-      return this.tracks[this.currentIndex];
+    if (this.loopMode === 'track' && !forceSkip) {
+      return this.tracks[this.currentIndex] || null;
     }
 
     const currentTrack = this.tracks[this.currentIndex];
     if (currentTrack) {
       this.previous.unshift(currentTrack);
+      if (this.previous.length > 50) this.previous.length = 50;
     }
 
     this.currentIndex++;
@@ -104,26 +121,29 @@ export class Queue {
       if (this.loopMode === 'queue') {
         this.currentIndex = 0;
       } else {
-        this.currentIndex = this.tracks.length - 1;
+        this.currentIndex = this.tracks.length;
+        this.save();
         return null;
       }
     }
 
     this.save();
-    return this.tracks[this.currentIndex];
+    return this.tracks[this.currentIndex] || null;
   }
 
-  previous() {
+  previousTrack() {
     if (this.tracks.length === 0) return null;
 
     if (this.currentIndex > 0) {
       this.currentIndex--;
     } else if (this.loopMode === 'queue') {
       this.currentIndex = this.tracks.length - 1;
+    } else {
+      return null;
     }
 
     this.save();
-    return this.tracks[this.currentIndex];
+    return this.tracks[this.currentIndex] || null;
   }
 
   remove(index) {
@@ -132,7 +152,7 @@ export class Queue {
     this.tracks.splice(index, 1);
 
     if (this.currentIndex >= this.tracks.length) {
-      this.currentIndex = Math.max(0, this.tracks.length - 1);
+      this.currentIndex = this.tracks.length;
     } else if (index < this.currentIndex) {
       this.currentIndex--;
     }
@@ -143,12 +163,13 @@ export class Queue {
 
   clear() {
     this.tracks = [];
+    this.previous = [];
     this.currentIndex = 0;
     this.save();
   }
 
   shuffle() {
-    if (this.tracks.length <= 1) return;
+    if (this.tracks.length <= 1 || this.currentIndex >= this.tracks.length - 1) return;
 
     const upcoming = this.tracks.slice(this.currentIndex + 1);
     for (let i = upcoming.length - 1; i > 0; i--) {
@@ -177,6 +198,7 @@ export class Queue {
   }
 
   get length() {
+    if (this.currentIndex >= this.tracks.length) return 0;
     return Math.max(0, this.tracks.length - this.currentIndex - 1);
   }
 

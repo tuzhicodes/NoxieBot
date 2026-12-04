@@ -1,123 +1,135 @@
-import { buildNowPlaying } from './nowPlaying.js';
+import { updateNowPlayingMessage, deleteNowPlayingMessage } from './nowPlaying.js';
 import { systemMessages } from '../system/message.js';
-import { setMusicPresence } from './player.js';
+import { setVoiceStatus, destroyPlayer, getMusicPlayer } from './player.js';
 
 const AUTO_LEAVE_MS = 30000;
+const MAX_CONSECUTIVE_ERRORS = 3;
 
-async function sendToTextChannel(player, client, payload) {
+async function sendToTextChannel(player, client, res) {
   const channelId = player.textId;
-  if (!channelId) return;
+  if (!channelId || !res) return;
   const channel = client.channels.cache.get(channelId) || await client.channels.fetch(channelId).catch(() => null);
   if (!channel) return;
-  await channel.send(payload).catch(() => {});
+  const { autoDeleteMs = 0, ...payload } = res;
+  const sent = await channel.send(payload).catch(() => null);
+  if (sent && autoDeleteMs) {
+    setTimeout(() => sent.delete().catch(() => {}), autoDeleteMs).unref?.();
+  }
 }
 
-async function updateNowPlaying(player, client) {
-  try {
-    if (!player.queue.current) return;
+function scheduleAutoLeave(musicPlayer, client) {
+  const existing = musicPlayer.data.get('leaveTimer');
+  if (existing) clearTimeout(existing);
 
-    const channelId = player.data.get('npChannelId') || player.textId;
-    const msgId = player.data.get('npMessageId');
-    if (!channelId) return;
+  const timer = setTimeout(async () => {
+    const active = getMusicPlayer(musicPlayer.guildId);
+    if (!active || active !== musicPlayer || active.data.get('destroying')) return;
+    if (!active.playing && !active.paused && !active.queue.current && active.queue.length === 0) {
+      await destroyPlayer(musicPlayer.guildId).catch(() => {});
+    }
+  }, AUTO_LEAVE_MS);
+  timer.unref?.();
+  musicPlayer.data.set('leaveTimer', timer);
+}
 
-    const channel = client.channels.cache.get(channelId) || await client.channels.fetch(channelId).catch(() => null);
-    if (!channel) return;
-
-    const payload = buildNowPlaying(player);
-
-    if (msgId) {
-      const msg = await channel.messages.fetch(msgId).catch(() => null);
-      if (msg) {
-        await msg.edit(payload).catch(() => {});
-        return;
+async function advanceQueue(musicPlayer, client, forceSkip = false) {
+  if (musicPlayer.data.get('destroying')) return;
+  const nextTrack = musicPlayer.queue.next(forceSkip);
+  if (nextTrack) {
+    try {
+      await musicPlayer.play(nextTrack);
+    } catch (e) {
+      console.error('[Music Events] Failed to play next track:', e.message);
+      const count = (musicPlayer.data.get('exceptionCount') || 0) + 1;
+      musicPlayer.data.set('exceptionCount', count);
+      if (count < MAX_CONSECUTIVE_ERRORS) {
+        await advanceQueue(musicPlayer, client, true);
+      } else {
+        await setVoiceStatus(client, musicPlayer.guildId, musicPlayer.voiceId, null, false);
+        await sendToTextChannel(musicPlayer, client, systemMessages.error('Stopped playback after multiple track failures'));
+        scheduleAutoLeave(musicPlayer, client);
       }
     }
-
-    const sent = await channel.send(payload).catch(() => null);
-    if (sent) {
-      player.data.set('npMessageId', sent.id);
-      player.data.set('npChannelId', channel.id);
-    }
-  } catch (e) {
-    console.error('[Music Events] Failed to update NowPlaying:', e.message);
+  } else {
+    await setVoiceStatus(client, musicPlayer.guildId, musicPlayer.voiceId, null, false);
+    scheduleAutoLeave(musicPlayer, client);
   }
 }
 
 export function attachMusicEvents(musicPlayer, client) {
   musicPlayer.shoukaku.on('start', async () => {
+    if (musicPlayer.data.get('destroying')) return;
+    musicPlayer.data.set('exceptionCount', 0);
+    const leaveTimer = musicPlayer.data.get('leaveTimer');
+    if (leaveTimer) {
+      clearTimeout(leaveTimer);
+      musicPlayer.data.delete('leaveTimer');
+    }
     const track = musicPlayer.queue.current;
-    setMusicPresence(client, musicPlayer.guildId, track?.info?.title ?? 'Unknown', true);
-    await updateNowPlaying(musicPlayer, client);
+    await setVoiceStatus(client, musicPlayer.guildId, musicPlayer.voiceId, track?.info?.title ?? 'Unknown', true, false);
+    await updateNowPlayingMessage(musicPlayer, client);
   });
 
-  musicPlayer.shoukaku.on('end', async () => {
+  musicPlayer.shoukaku.on('end', async (data) => {
+    if (musicPlayer.data.get('destroying')) return;
+    const reason = data?.reason;
+    if (reason === 'replaced' || reason === 'cleanup') return;
+
     const timer = musicPlayer.data.get('npUpdateTimer');
     if (timer) clearTimeout(timer);
 
-    const channelId = musicPlayer.data.get('npChannelId') || musicPlayer.textId;
-    const msgId = musicPlayer.data.get('npMessageId');
-    if (channelId && msgId) {
-      const channel = client.channels.cache.get(channelId);
-      if (channel) {
-        channel.messages.delete(msgId).catch(() => {});
-      }
-    }
-    musicPlayer.data.delete('npMessageId');
-    musicPlayer.data.delete('npChannelId');
+    await deleteNowPlayingMessage(musicPlayer, client);
 
     const existing = musicPlayer.data.get('leaveTimer');
     if (existing) clearTimeout(existing);
 
-    const nextTrack = musicPlayer.queue.next();
-    if (nextTrack) {
-      try {
-        await musicPlayer.play(nextTrack);
-      } catch (e) {
-        console.error('[Music Events] Failed to play next track:', e.message);
+    const forceSkipFlag = !!musicPlayer.data.get('forceSkip');
+    musicPlayer.data.delete('forceSkip');
+
+    if (reason === 'loadFailed') {
+      const count = (musicPlayer.data.get('exceptionCount') || 0) + 1;
+      musicPlayer.data.set('exceptionCount', count);
+      if (count >= MAX_CONSECUTIVE_ERRORS) {
+        await setVoiceStatus(client, musicPlayer.guildId, musicPlayer.voiceId, null, false);
+        await sendToTextChannel(musicPlayer, client, systemMessages.error('Stopped playback after multiple track failures'));
+        scheduleAutoLeave(musicPlayer, client);
+        return;
       }
-    } else {
-      setMusicPresence(client, musicPlayer.guildId, null, false);
-      const timer = setTimeout(async () => {
-        const shoukaku = musicPlayer.shoukaku.node.manager;
-        const current = shoukaku.players.get(musicPlayer.guildId);
-        if (current && !current.paused && musicPlayer.queue.tracks.length === 0) {
-          try {
-            await musicPlayer.destroy();
-          } catch {}
-        }
-      }, AUTO_LEAVE_MS);
-      musicPlayer.data.set('leaveTimer', timer);
+      await advanceQueue(musicPlayer, client, true);
+      return;
     }
+
+    await advanceQueue(musicPlayer, client, forceSkipFlag);
   });
 
   musicPlayer.shoukaku.on('exception', async (data) => {
+    if (musicPlayer.data.get('destroying')) return;
     const reason = data?.exception?.message || data?.error || 'Unknown error';
     console.error(`[Music Events] Track exception (${musicPlayer.guildId}):`, reason);
     await sendToTextChannel(musicPlayer, client, systemMessages.error(`Track error: ${reason}`));
-
-    try {
-      musicPlayer.queue.current = null;
-      if (musicPlayer.queue.tracks.length > 0) {
-        await musicPlayer.play(musicPlayer.queue.tracks[0]);
-      } else {
-        setMusicPresence(client, musicPlayer.guildId, null, false);
-      }
-    } catch {}
   });
 
-  musicPlayer.shoukaku.on('resolveError', async (track, message) => {
-    console.error(`[Music Events] Resolve error (${musicPlayer.guildId}): ${message}`);
-    await sendToTextChannel(musicPlayer, client, systemMessages.error(`Failed to load: **${track?.info?.title ?? 'Unknown'}**`));
+  musicPlayer.shoukaku.on('stuck', async (data) => {
+    if (musicPlayer.data.get('destroying')) return;
+    console.warn(`[Music Events] Track stuck (${musicPlayer.guildId}): ${data?.thresholdMs ?? 0}ms`);
+    await sendToTextChannel(musicPlayer, client, systemMessages.warn('Track got stuck, skipping to next track'));
+    await musicPlayer.skip(true).catch(() => {});
   });
 
-  musicPlayer.shoukaku.on('destroy', () => {
-    const timer = musicPlayer.data.get('leaveTimer');
-    if (timer) clearTimeout(timer);
-    const msgId = musicPlayer.data.get('npMessageId');
-    const channelId = musicPlayer.data.get('npChannelId') || musicPlayer.textId;
-    if (msgId && channelId) {
-      const channel = client.channels.cache.get(channelId);
-      if (channel) channel.messages.delete(msgId).catch(() => {});
+  musicPlayer.shoukaku.on('closed', (data) => {
+    if (musicPlayer.data.get('destroying')) return;
+    if (data?.code >= 4000) {
+      console.warn(`[Music Events] Voice WebSocket closed (${musicPlayer.guildId}): ${data.code} - ${data.reason}`);
+    }
+    if (data?.code === 4014) {
+      setTimeout(async () => {
+        const active = getMusicPlayer(musicPlayer.guildId);
+        if (!active || active !== musicPlayer || active.data.get('destroying')) return;
+        const guild = client.guilds.cache.get(musicPlayer.guildId);
+        if (!guild?.members?.me?.voice?.channelId) {
+          await destroyPlayer(musicPlayer.guildId).catch(() => {});
+        }
+      }, 1500).unref?.();
     }
   });
 }

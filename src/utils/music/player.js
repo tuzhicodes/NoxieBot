@@ -1,8 +1,10 @@
 import { Shoukaku, Connectors } from 'shoukaku';
+import { Routes } from 'discord.js';
 import fs from 'fs';
 import path from 'path';
 import { attachMusicEvents } from './events.js';
 import { getQueue, deleteQueue } from './queue.js';
+import { deleteNowPlayingMessage } from './nowPlaying.js';
 import emojiManager from '../system/emoji.js';
 
 const LAVALINK_CONFIG_FILE = path.resolve('config/data/lavalink.json');
@@ -16,14 +18,14 @@ let boundClient = null;
 const musicPlayers = new Map();
 const nodeErrorCounts = new Map();
 const nodeErrorTimestamps = new Map();
-const playingGuilds = new Set();
+const activeVoiceStatuses = new Map();
 const ERROR_LOG_COOLDOWN_MS = 30000;
 
 function loadNodesConfig() {
   try {
     if (fs.existsSync(LAVALINK_CONFIG_FILE)) {
       const data = JSON.parse(fs.readFileSync(LAVALINK_CONFIG_FILE, 'utf8'));
-      nodesConfig = data.nodes || [];
+      nodesConfig = Array.isArray(data.nodes) ? data.nodes : [];
     }
   } catch (e) {
     console.error('[Lavalink] Failed to load config:', e.message);
@@ -76,43 +78,53 @@ class MusicPlayer {
       this.playing = true;
       this.paused = false;
     });
-    shoukakuPlayer.on('end', () => {
-      this.playing = false;
-    });
-    shoukakuPlayer.on('paused', (paused) => {
-      this.paused = paused;
-      this.playing = !paused;
+    shoukakuPlayer.on('end', (data) => {
+      if (data?.reason !== 'replaced') {
+        this.playing = false;
+      }
     });
   }
 
   async play(track, options = {}) {
-    const encoded = track.track || track.encoded;
-    await this.shoukaku.playTrack({ track: { encoded }, ...options });
+    const encoded = track?.track || track?.encoded;
+    if (!encoded) throw new Error('Invalid track data');
     this.playing = true;
     this.paused = false;
+    try {
+      await this.shoukaku.playTrack({ track: { encoded }, ...options });
+    } catch (e) {
+      this.playing = false;
+      throw e;
+    }
   }
 
   setVoiceChannel(voiceId) {
     this.voiceId = voiceId;
     const connection = this.shoukaku.node.manager.connections.get(this.guildId);
-    if (connection) {
+    if (connection && connection.state === 1) {
       connection.channelId = voiceId;
       connection.sendVoiceUpdate();
+      return true;
     }
+    return false;
   }
 
-  pause(paused) {
+  async pause(paused) {
+    await this.shoukaku.setPaused(paused);
     this.paused = paused;
     this.playing = !paused;
-    return this.shoukaku.setPaused(paused);
   }
 
-  skip() {
+  skip(forceSkip = true) {
+    if (forceSkip) {
+      this.data.set('forceSkip', true);
+    }
     return this.shoukaku.stopTrack();
   }
 
   async destroy() {
     this.playing = false;
+    this.paused = false;
     return this.shoukaku.destroy();
   }
 
@@ -123,11 +135,6 @@ class MusicPlayer {
 
   get position() {
     return this.shoukaku?.position ?? 0;
-  }
-
-  getPrevious(remove = false) {
-    if (!this.queue.previous) return null;
-    return remove ? this.queue.previous.shift() : this.queue.previous[0];
   }
 }
 
@@ -142,20 +149,11 @@ export function initPlayer(client) {
     const connector = new Connectors.DiscordJS(client);
 
     const options = {
-      send: (guildId, payload) => {
-        try {
-          const guild = client.guilds.cache.get(guildId);
-          if (guild?.shard) {
-            const validPayload = {
-              ...payload,
-              nonce: payload.nonce ?? Date.now().toString(),
-            };
-            guild.shard.send(validPayload);
-          }
-        } catch (e) {
-          console.error('[Lavalink] Send error:', e.message);
-        }
-      },
+      resume: true,
+      resumeTimeout: 60,
+      reconnectTries: 5,
+      reconnectInterval: 5,
+      moveOnDisconnect: true,
     };
 
     try {
@@ -212,15 +210,6 @@ export function getConnectedNodeCount() {
     if (node.state === 1) count++;
   }
   return count;
-}
-
-export function getOnlineNodes() {
-  if (!shoukakuClient?.nodes) return [];
-  const online = [];
-  for (const [name, node] of shoukakuClient.nodes.entries()) {
-    if (node.state === 1) online.push(name);
-  }
-  return online;
 }
 
 export async function waitForNode(timeoutMs = 10000) {
@@ -308,10 +297,15 @@ export function getNodeErrorCount(name) {
 
 export async function createPlayer(guildId, voiceId, textId, client) {
   if (!shoukakuClient) throw new Error('Lavalink not initialized');
+  if (shoukakuClient.connections.has(guildId) && !musicPlayers.has(guildId)) {
+    await shoukakuClient.leaveVoiceChannel(guildId).catch(() => {});
+  }
+  const shardId = client?.guilds?.cache?.get(guildId)?.shardId ?? 0;
   const shoukakuPlayer = await shoukakuClient.joinVoiceChannel({
     guildId,
     channelId: voiceId,
-    shardId: 0,
+    shardId,
+    deaf: true,
   });
   const musicPlayer = new MusicPlayer(shoukakuPlayer, guildId, voiceId, textId, client);
   attachMusicEvents(musicPlayer, client);
@@ -323,57 +317,68 @@ export function getMusicPlayer(guildId) {
   return musicPlayers.get(guildId);
 }
 
-export async function destroyPlayer(guildId) {
+export async function destroyPlayer(guildId, options = {}) {
   if (!shoukakuClient) return;
   const musicPlayer = musicPlayers.get(guildId);
+  const playerClient = musicPlayer?.client ?? boundClient;
+  const voiceId = musicPlayer?.voiceId ?? null;
   if (musicPlayer) {
+    if (musicPlayer.data.get('destroying')) return;
+    musicPlayer.data.set('destroying', true);
     try {
       const leaveTimer = musicPlayer.data.get('leaveTimer');
       if (leaveTimer) clearTimeout(leaveTimer);
       const npUpdateTimer = musicPlayer.data.get('npUpdateTimer');
       if (npUpdateTimer) clearTimeout(npUpdateTimer);
-      musicPlayer.data.clear();
+      if (!options.keepStoppedCard) {
+        await deleteNowPlayingMessage(musicPlayer, playerClient).catch(() => {});
+      }
       await musicPlayer.destroy();
     } catch {}
     musicPlayers.delete(guildId);
   }
-  setMusicPresence(musicPlayer?.client ?? boundClient, guildId, null, false);
+  await setVoiceStatus(playerClient, guildId, voiceId, null, false);
   try {
-    shoukakuClient.leaveVoiceChannel(guildId);
+    await shoukakuClient.leaveVoiceChannel(guildId);
   } catch {}
+  if (musicPlayer) musicPlayer.data.clear();
   try {
     deleteQueue(guildId);
   } catch {}
 }
 
-export function setMusicPresence(client, guildId, title, playing) {
-  try {
-    if (!client && !boundClient) return;
-    const c = client ?? boundClient;
-    const emoji = emojiManager.get('music', 'status');
+export async function destroyAllPlayers() {
+  const guildIds = [...musicPlayers.keys()];
+  await Promise.allSettled(guildIds.map((id) => destroyPlayer(id)));
+}
 
-    if (playing && title) {
-      playingGuilds.add(guildId);
-      const activity = `${emoji} ${title}`;
-      c.user.setPresence({ activities: [{ name: activity, type: 2 }] });
+export async function setVoiceStatus(client, guildId, voiceId, title, playing, paused = false) {
+  try {
+    const c = client ?? boundClient;
+    if (!c?.rest || !guildId) return;
+
+    const prevChannelId = activeVoiceStatuses.get(guildId);
+
+    if (playing && title && voiceId) {
+      if (prevChannelId && prevChannelId !== voiceId) {
+        await c.rest.put(Routes.channelVoiceStatus(prevChannelId), { body: { status: '' } }).catch(() => {});
+      }
+      const emoji = paused
+        ? (emojiManager.get('music', 'pause') || '⏸️')
+        : (emojiManager.get('music', 'status') || '🎵');
+      const prefix = paused ? `${emoji} Paused: ` : `${emoji} `;
+      const maxLen = Math.max(20, 480 - prefix.length);
+      const shortTitle = title.length > maxLen ? `${title.slice(0, maxLen - 3)}...` : title;
+      activeVoiceStatuses.set(guildId, voiceId);
+      await c.rest.put(Routes.channelVoiceStatus(voiceId), { body: { status: `${prefix}${shortTitle}` } }).catch(() => {});
     } else {
-      playingGuilds.delete(guildId);
-      if (playingGuilds.size === 0) {
-        const activity = `${emoji} Nothing playing`;
-        c.user.setPresence({ activities: [{ name: activity, type: 2 }] });
-      } else {
-        const activeGuildId = playingGuilds.values().next().value;
-        const activePlayer = musicPlayers.get(activeGuildId);
-        const activeTrack = activePlayer?.queue?.current?.info?.title ?? 'Playing';
-        const activity = `${emoji} ${activeTrack}`;
-        c.user.setPresence({ activities: [{ name: activity, type: 2 }] });
+      const targetId = voiceId || prevChannelId;
+      activeVoiceStatuses.delete(guildId);
+      if (targetId) {
+        await c.rest.put(Routes.channelVoiceStatus(targetId), { body: { status: '' } }).catch(() => {});
       }
     }
   } catch {}
-}
-
-export function isPlayerReady() {
-  return shoukakuClient?.nodes?.size > 0;
 }
 
 export { MusicPlayer };
