@@ -1,116 +1,142 @@
-import { getMusicPlayer, destroyPlayer } from '../player.js';
-import { buildNowPlaying, buildQueueCard, buildError, buildStoppedCard } from '../nowPlaying.js';
+import { getMusicPlayer, destroyPlayer, setVoiceStatus } from '../player.js';
+import {
+  buildQueueCard,
+  buildError,
+  updateNowPlayingMessage,
+  markNowPlayingStopped,
+} from '../nowPlaying.js';
 import { MessageFlags } from 'discord.js';
-import emojiManager from '../../system/emoji.js';
+import { systemMessages } from '../../system/message.js';
 
 export async function handleMusicButton(interaction) {
   const parts = interaction.customId.split(':');
-
   if (parts[0] !== 'music') return false;
 
   const action = parts[1];
   const guildId = parts[parts.length - 1];
+  const player = getMusicPlayer(guildId);
 
-  const musicPlayer = getMusicPlayer(guildId);
-  const player = musicPlayer;
-
-  const respond = (payload) => {
+  const respond = async (payload) => {
     try {
-      const flags = (payload.flags || 0) | MessageFlags.Ephemeral;
-      if (interaction.deferred || interaction.replied) return interaction.editReply({ ...payload, flags });
-      return interaction.reply({ ...payload, flags });
+      const { autoDeleteMs = 0, ...clean } = payload;
+      const flags = (clean.flags || 0) | MessageFlags.Ephemeral;
+      const useFollowUp = interaction.deferred || interaction.replied;
+      const sent = useFollowUp
+        ? await interaction.followUp({ ...clean, flags })
+        : await interaction.reply({ ...clean, flags });
+      if (autoDeleteMs) {
+        setTimeout(() => {
+          const del = useFollowUp && sent?.id
+            ? interaction.webhook.deleteMessage(sent.id)
+            : interaction.deleteReply();
+          del.catch(() => {});
+        }, autoDeleteMs).unref?.();
+      }
+      return sent;
     } catch (e) {
       console.error('[Music Button] Respond error:', e.message);
       return null;
     }
   };
 
-  if (action === 'qpage') {
-    const page = parseInt(parts[2]) || 1;
-    if (!player) return respond(buildError('No active player in this server'));
-    return respond(buildQueueCard(player, page));
-  }
-
   if (!player) {
     return respond(buildError('No active player in this server'));
   }
 
+  if (action === 'qpage') {
+    const page = parseInt(parts[2], 10) || 1;
+    try {
+      return await interaction.update(buildQueueCard(player, page));
+    } catch {
+      return respond(buildQueueCard(player, page));
+    }
+  }
+
+  if (action === 'queue') {
+    return respond(buildQueueCard(player, 1));
+  }
+
+  if (action === 'noop') {
+    return interaction.deferUpdate().catch(() => {});
+  }
+
+  const member = interaction.member;
+  const memberVoice = member?.voice?.channel;
+  const botVoice = interaction.guild?.members?.me?.voice?.channel;
+  if (!memberVoice || (botVoice && memberVoice.id !== botVoice.id)) {
+    return respond(
+      buildError(
+        botVoice
+          ? `You must be in <#${botVoice.id}> to use music controls`
+          : 'You must be in a voice channel to use music controls'
+      )
+    );
+  }
+
   try {
     switch (action) {
-      case 'prev': {
-        const prev = player.getPrevious(true);
-        if (!prev) {
-          return respond(buildError('No previous track'));
-        }
-        if (player.queue.current) player.queue.previous.unshift(player.queue.current);
-        await player.play(prev, { replaceCurrent: true });
-        await updateNowPlaying(interaction, player);
-        return respond({ content: `${emojiManager.get('music', 'prev')} Playing previous track` });
-      }
-
       case 'playpause': {
-        if (player.playing) {
-          player.pause(true);
-        } else {
-          player.pause(false);
+        if (!player.queue.current) {
+          return respond(buildError('Nothing is currently playing'));
         }
-        await updateNowPlaying(interaction, player);
-        try {
-          if (!interaction.deferred && !interaction.replied) await interaction.deferUpdate();
-        } catch {}
+        await interaction.deferUpdate().catch(() => {});
+        const shouldPause = player.playing && !player.paused;
+        await player.pause(shouldPause);
+        await setVoiceStatus(
+          interaction.client,
+          player.guildId,
+          player.voiceId,
+          player.queue.current?.info?.title ?? 'Unknown',
+          true,
+          shouldPause
+        );
+        await updateNowPlayingMessage(player, interaction.client);
         return false;
       }
 
-      case 'previous': {
-        const hasPrev = player.queue.currentIndex > 0 || player.loop === 'queue';
+      case 'previous':
+      case 'prev': {
+        const hasPrev = player.queue.currentIndex > 0 || (player.loop === 'queue' && player.queue.tracks.length > 1);
         if (!hasPrev) return respond(buildError('No previous track'));
-        const prevTrack = player.queue.previous();
-        if (prevTrack) await player.play(prevTrack);
-        return respond({ content: `${emojiManager.get('music', 'prev')} Previous` });
+        await interaction.deferUpdate().catch(() => {});
+        const prevTrack = player.queue.previousTrack();
+        if (prevTrack) {
+          await player.play(prevTrack);
+          await updateNowPlayingMessage(player, interaction.client);
+        }
+        return false;
       }
 
       case 'skip': {
-        const isLastTrack = player.queue.currentIndex >= player.queue.tracks.length - 1
-          && player.queue.loopMode === 'none';
-        if (player.queue.tracks.length === 0 || isLastTrack) {
-          player.skip();
-          return respond(buildError('No more tracks in queue'));
+        if (!player.queue.current && !player.playing && !player.paused) {
+          return respond(buildError('Nothing is currently playing'));
         }
-        player.skip();
-        return respond({ content: `${emojiManager.get('music', 'next')} Skipped` });
-      }
-
-      case 'queue': {
-        return respond(buildQueueCard(player, 1));
+        const isLastTrack = player.queue.currentIndex >= player.queue.tracks.length - 1
+          && player.queue.loopMode !== 'queue';
+        if (isLastTrack) {
+          await interaction.deferUpdate().catch(() => {});
+          await player.skip(true);
+          return respond(systemMessages.warn('Skipped • No more tracks in queue'));
+        }
+        await interaction.deferUpdate().catch(() => {});
+        await player.skip(true);
+        return false;
       }
 
       case 'loop': {
+        await interaction.deferUpdate().catch(() => {});
         const modes = ['none', 'track', 'queue'];
         const nextMode = modes[(modes.indexOf(player.loop) + 1) % modes.length];
         player.setLoop(nextMode);
-        await updateNowPlaying(interaction, player);
-        return respond({ content: `${emojiManager.get('music', 'loop')} Loop: **${nextMode}**` });
-      }
-
-      case 'noop': {
-        return respond({ content: ' ' });
+        await updateNowPlayingMessage(player, interaction.client);
+        return false;
       }
 
       case 'stop': {
-        const client = interaction.client;
-        const npMsgId = player.data.get('npMessageId');
-        const npChannelId = player.data.get('npChannelId') || player.textId;
-        if (npChannelId && npMsgId) {
-          const channel = client.channels.cache.get(npChannelId) || await client.channels.fetch(npChannelId).catch(() => null);
-          if (channel) {
-            try {
-              const msg = await channel.messages.fetch(npMsgId).catch(() => null);
-              if (msg) await msg.edit(buildStoppedCard(guildId)).catch(() => {});
-            } catch {}
-          }
-        }
-        await destroyPlayer(guildId);
-        return respond(buildError('Player stopped and queue cleared'));
+        await interaction.deferUpdate().catch(() => {});
+        await markNowPlayingStopped(player, interaction.client);
+        await destroyPlayer(guildId, { keepStoppedCard: true });
+        return false;
       }
 
       default:
@@ -119,36 +145,5 @@ export async function handleMusicButton(interaction) {
   } catch (error) {
     console.error('[Music Button] Error:', error.message);
     return respond(buildError(`Error: ${error.message}`));
-  }
-}
-
-async function updateNowPlaying(interaction, player) {
-  try {
-    if (!player.queue.current) return;
-    const client = interaction.client;
-    const channelId = player.data.get('npChannelId') || player.textId;
-    const msgId = player.data.get('npMessageId');
-    if (!channelId) return;
-
-    const channel = client.channels.cache.get(channelId) || await client.channels.fetch(channelId).catch(() => null);
-    if (!channel) return;
-
-    const payload = buildNowPlaying(player);
-
-    if (msgId) {
-      const msg = await channel.messages.fetch(msgId).catch(() => null);
-      if (msg) {
-        await msg.edit(payload).catch(() => {});
-        return;
-      }
-    }
-
-    const sent = await channel.send(payload).catch(() => null);
-    if (sent) {
-      player.data.set('npMessageId', sent.id);
-      player.data.set('npChannelId', channel.id);
-    }
-  } catch (e) {
-    console.error('[Music] Failed to update NowPlaying:', e.message);
   }
 }

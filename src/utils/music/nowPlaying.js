@@ -1,8 +1,36 @@
-import { ContainerBuilder, MessageFlags, ButtonBuilder, ButtonStyle, SeparatorBuilder, SeparatorSpacingSize } from 'discord.js';
+import { ContainerBuilder, MessageFlags, ButtonBuilder, ButtonStyle, SeparatorSpacingSize } from 'discord.js';
 import emojiManager from '../system/emoji.js';
 
-function formatTime(ms) {
-  if (!ms || ms < 0) return '0:00';
+const npLocks = new WeakMap();
+
+function runSerialized(player, fn) {
+  const prev = npLocks.get(player) || Promise.resolve();
+  const next = prev.then(fn, fn);
+  npLocks.set(player, next);
+  return next;
+}
+
+function isValidHttpUrl(str) {
+  if (!str || typeof str !== 'string') return false;
+  try {
+    const u = new URL(str);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function escapeLinkText(str) {
+  return String(str || 'Unknown').replace(/[\[\]]/g, '');
+}
+
+function safeMarkdownUrl(str) {
+  return String(str).replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\s/g, '%20');
+}
+
+function formatTime(ms, isStream = false) {
+  if (isStream) return 'LIVE';
+  if (!ms || ms < 0 || !Number.isFinite(ms) || ms > 86400000 * 7) return '0:00';
   const totalSeconds = Math.floor(ms / 1000);
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
@@ -11,41 +39,50 @@ function formatTime(ms) {
   return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
-
-
-function trackLine(track) {
-  const title = track?.info?.title ?? 'Unknown';
+function trackLine(track, maxTitleLen = 55) {
+  const rawTitle = escapeLinkText(track?.info?.title ?? 'Unknown');
+  const title = rawTitle.length > maxTitleLen ? `${rawTitle.slice(0, maxTitleLen - 3)}...` : rawTitle;
   const uri = track?.info?.uri ?? '';
-  const duration = formatTime(track?.info?.duration ?? track?.info?.length ?? 0);
-  return `**[${title}](${uri})** • ${duration}`;
+  const duration = formatTime(track?.info?.duration ?? track?.info?.length ?? 0, !!track?.info?.isStream);
+  if (isValidHttpUrl(uri)) {
+    return `**[${title}](${safeMarkdownUrl(uri)})** • ${duration}`;
+  }
+  return `**${title}** • ${duration}`;
 }
 
-export function buildNowPlaying(player) {
+export function buildNowPlaying(player, options = {}) {
+  const disabled = !!options.disabled;
   const track = player.queue.current;
   const guildId = player.guildId;
 
-  const isPlaying = player.playing ?? false;
-  const position = player.position ?? 0;
+  const isPlaying = player.playing && !player.paused;
   const duration = track?.info?.duration ?? track?.info?.length ?? 0;
-  const title = track?.info?.title ?? 'Unknown';
+  const isStream = !!track?.info?.isStream;
+  const title = escapeLinkText(track?.info?.title ?? 'Unknown');
   const author = track?.info?.author ?? 'Unknown';
   const uri = track?.info?.uri ?? '';
-  const artwork = track?.info?.artworkUrl ?? '';
+  const artwork = isValidHttpUrl(track?.info?.artworkUrl) ? track.info.artworkUrl : '';
+  const requesterId = track?.info?.requester;
+  const requesterLabel = requesterId && requesterId !== 'Unknown' ? `<@${requesterId}>` : 'Unknown';
 
-  const hasNext = player.queue.length > 0;
-  const hasPrev = player.queue.currentIndex > 0 || player.loop === 'queue';
+  const hasNext = player.queue.length > 0 || (player.loop === 'queue' && player.queue.tracks.length > 1);
+  const hasPrev = player.queue.currentIndex > 0 || (player.loop === 'queue' && player.queue.tracks.length > 1);
 
   const playPauseEmoji = isPlaying ? emojiManager.get('music', 'pause') : emojiManager.get('music', 'play');
   const playPauseStyle = isPlaying ? ButtonStyle.Secondary : ButtonStyle.Success;
 
   const container = new ContainerBuilder()
-    .setAccentColor(0x00FFFF);
+    .setAccentColor(emojiManager.colour('main'));
 
-  const npEmoji = emojiManager.get('music', 'nowplaying');
-  const body = `**[${title}](${uri})**\n\n> **${author} • \`${formatTime(duration)}\`**\n> **Request :** <@${track?.info?.requester ?? 'Unknown'}>`;
+  const headerEmoji = isPlaying ? emojiManager.get('music', 'nowplaying') : emojiManager.get('music', 'pause');
+  const headerText = isPlaying ? 'Now Playing' : 'Paused';
+  const titleLine = isValidHttpUrl(uri) ? `**[${title}](${safeMarkdownUrl(uri)})**` : `**${title}**`;
+  const liveEmoji = emojiManager.get('music', 'live');
+  const durationText = isStream ? `${liveEmoji} LIVE` : `\`${formatTime(duration)}\``;
+  const body = `${titleLine}\n\n> **${author} • ${durationText}**\n> **Request :** ${requesterLabel}`;
 
   container.addTextDisplayComponents((td) =>
-    td.setContent(`### ${npEmoji} Now Playing`)
+    td.setContent(`### ${headerEmoji} ${headerText}`)
   );
 
   if (artwork) {
@@ -66,25 +103,25 @@ export function buildNowPlaying(player) {
           .setCustomId(`music:previous:${guildId}`)
           .setEmoji(emojiManager.get('music', 'prev'))
           .setStyle(ButtonStyle.Secondary)
-          .setDisabled(!hasPrev),
+          .setDisabled(disabled || !hasPrev),
         new ButtonBuilder()
           .setCustomId(`music:playpause:${guildId}`)
           .setEmoji(playPauseEmoji)
-          .setStyle(playPauseStyle),
+          .setStyle(playPauseStyle)
+          .setDisabled(disabled),
         new ButtonBuilder()
           .setCustomId(`music:skip:${guildId}`)
           .setEmoji(emojiManager.get('music', 'next'))
           .setStyle(ButtonStyle.Secondary)
-          .setDisabled(!hasNext),
+          .setDisabled(disabled || !hasNext),
         new ButtonBuilder()
           .setCustomId(`music:stop:${guildId}`)
           .setEmoji(emojiManager.get('music', 'stop'))
-          .setStyle(ButtonStyle.Danger),
+          .setStyle(ButtonStyle.Danger)
+          .setDisabled(disabled),
         new ButtonBuilder()
           .setCustomId(`music:noop:${guildId}`)
           .setEmoji(emojiManager.get('music', 'noop'))
-          .setStyle(ButtonStyle.Secondary)
-          .setDisabled(true)
           .setStyle(ButtonStyle.Secondary)
           .setDisabled(true)
       )
@@ -93,6 +130,7 @@ export function buildNowPlaying(player) {
   return {
     components: [container],
     flags: MessageFlags.IsComponentsV2,
+    allowedMentions: { parse: [] },
   };
 }
 
@@ -114,14 +152,14 @@ export function buildQueueCard(player, page = 1) {
   const current = player.queue.current;
 
   const container = new ContainerBuilder()
-    .setAccentColor(0x00FFFF)
+    .setAccentColor(emojiManager.colour('main'))
     .addTextDisplayComponents((td) =>
       td.setContent(`### ${queueEmoji} Queue • ${total} in queue • Page ${page}/${totalPages}`)
     );
 
   if (current) {
     container.addTextDisplayComponents((td) =>
-      td.setContent(`${dot} ${playEmoji} Now: ${trackLine(current)}`)
+      td.setContent(`${dot} ${playEmoji} Now: ${trackLine(current, 45)}`)
     );
   }
 
@@ -131,7 +169,7 @@ export function buildQueueCard(player, page = 1) {
     );
   } else {
     const lines = slice.map((track, i) =>
-      `\`${start + i + 1}.\` ${trackLine(track)} • ${requestEmoji} ${track?.info?.requesterTag ?? 'Unknown'}`
+      `\`${start + i + 1}.\` ${trackLine(track, 45)} • ${requestEmoji} ${track?.info?.requesterTag ?? 'Unknown'}`
     ).join('\n');
     container.addTextDisplayComponents((td) =>
       td.setContent(lines)
@@ -172,12 +210,13 @@ export function buildQueueCard(player, page = 1) {
   return {
     components: [container],
     flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+    allowedMentions: { parse: [] },
   };
 }
 
 export function buildStoppedCard(guildId) {
   const container = new ContainerBuilder()
-    .setAccentColor(0x00FFFF)
+    .setAccentColor(emojiManager.colour('main'))
     .addTextDisplayComponents((td) =>
       td.setContent(`${emojiManager.get('music', 'stop')} **Stopped**`)
     )
@@ -203,6 +242,11 @@ export function buildStoppedCard(guildId) {
           .setCustomId(`music:stop:${guildId}`)
           .setEmoji(emojiManager.get('music', 'stop'))
           .setStyle(ButtonStyle.Danger)
+          .setDisabled(true),
+        new ButtonBuilder()
+          .setCustomId(`music:noop:${guildId}`)
+          .setEmoji(emojiManager.get('music', 'noop'))
+          .setStyle(ButtonStyle.Secondary)
           .setDisabled(true)
       )
     );
@@ -210,6 +254,7 @@ export function buildStoppedCard(guildId) {
   return {
     components: [container],
     flags: MessageFlags.IsComponentsV2,
+    allowedMentions: { parse: [] },
   };
 }
 
@@ -217,7 +262,7 @@ export function buildError(message) {
   const errorEmoji = emojiManager.get('main', 'error');
 
   const container = new ContainerBuilder()
-    .setAccentColor(0xFF0000)
+    .setAccentColor(emojiManager.colour('error'))
     .addTextDisplayComponents((td) =>
       td.setContent(`${errorEmoji} ${message}`)
     );
@@ -225,5 +270,78 @@ export function buildError(message) {
   return {
     components: [container],
     flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+    allowedMentions: { parse: [] },
+    autoDeleteMs: 10000,
   };
+}
+
+export function updateNowPlayingMessage(player, client) {
+  return runSerialized(player, async () => {
+    try {
+      if (!player.queue.current || player.data.get('destroying')) return;
+      const channelId = player.data.get('npChannelId') || player.textId;
+      const msgId = player.data.get('npMessageId');
+      if (!channelId || !client) return;
+
+      const channel = client.channels.cache.get(channelId) || await client.channels.fetch(channelId).catch(() => null);
+      if (!channel) return;
+
+      const payload = buildNowPlaying(player);
+
+      if (msgId) {
+        const msg = await channel.messages.fetch(msgId).catch(() => null);
+        if (msg) {
+          await msg.edit(payload).catch(() => {});
+          return;
+        }
+      }
+
+      const sent = await channel.send(payload).catch(() => null);
+      if (sent) {
+        player.data.set('npMessageId', sent.id);
+        player.data.set('npChannelId', channel.id);
+      }
+    } catch (e) {
+      console.error('[Music] Failed to update NowPlaying:', e.message);
+    }
+  });
+}
+
+export function deleteNowPlayingMessage(player, client) {
+  return runSerialized(player, async () => {
+    try {
+      const channelId = player.data.get('npChannelId') || player.textId;
+      const msgId = player.data.get('npMessageId');
+      player.data.delete('npMessageId');
+      player.data.delete('npChannelId');
+      if (!channelId || !msgId || !client) return;
+
+      const channel = client.channels.cache.get(channelId) || await client.channels.fetch(channelId).catch(() => null);
+      if (channel) {
+        await channel.messages.delete(msgId).catch(() => {});
+      }
+    } catch {}
+  });
+}
+
+export function markNowPlayingStopped(player, client) {
+  return runSerialized(player, async () => {
+    try {
+      const channelId = player.data.get('npChannelId') || player.textId;
+      const msgId = player.data.get('npMessageId');
+      player.data.delete('npMessageId');
+      player.data.delete('npChannelId');
+      if (!channelId || !msgId || !client) return;
+
+      const channel = client.channels.cache.get(channelId) || await client.channels.fetch(channelId).catch(() => null);
+      if (!channel) return;
+      const msg = await channel.messages.fetch(msgId).catch(() => null);
+      if (msg) {
+        const payload = player.queue.current
+          ? buildNowPlaying(player, { disabled: true })
+          : buildStoppedCard(player.guildId);
+        await msg.edit(payload).catch(() => {});
+      }
+    } catch {}
+  });
 }
