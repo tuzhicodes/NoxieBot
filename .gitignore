@@ -14,3 +14,6 @@ config/logs/
 config/data
 config/skills
 config/.slash_hash
+
+# Local secrets/config
+public/

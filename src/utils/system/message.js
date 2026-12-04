@@ -1,23 +1,19 @@
-import { ContainerBuilder, TextDisplayBuilder, MessageFlags } from 'discord.js';
+import { ContainerBuilder, MessageFlags } from 'discord.js';
 import emojiManager from './emoji.js';
 
-const colour = {
-  error: emojiManager.get('colour', 'error') || 'FF0000',
-  warn: emojiManager.get('colour', 'warn') || 'FEE75C',
-  cooldown: emojiManager.get('colour', 'cooldown') || '95A5A6',
-};
-
+const getColour = (key, fallback) => emojiManager.colour(key, fallback);
 const getEmoji = (key) => emojiManager.get('main', key);
 
-function buildContainer(description, colorHex, autoDeleteMs) {
+function buildContainer(description, accent, autoDeleteMs) {
   const payload = {
     components: [new ContainerBuilder()
-      .setAccentColor(parseInt(colorHex, 16))
+      .setAccentColor(accent)
       .addTextDisplayComponents((td) =>
         td.setContent(description)
       )
     ],
     flags: MessageFlags.IsComponentsV2,
+    allowedMentions: { parse: [] },
   };
   if (autoDeleteMs) payload.autoDeleteMs = autoDeleteMs;
   return payload;
@@ -26,33 +22,40 @@ function buildContainer(description, colorHex, autoDeleteMs) {
 const cooldowns = new Map();
 
 export const systemMessages = {
+  success: (msg, autoDeleteMs) => buildContainer(
+    `${getEmoji('tick')} ${msg}`,
+    getColour('main', '00FFFF'),
+    autoDeleteMs
+  ),
+
   error: (msg) => buildContainer(
     `${getEmoji('error')} ${msg}`,
-    colour.error,
+    getColour('error', 'FF0000'),
     10000
   ),
 
   warn: (msg) => buildContainer(
     `${getEmoji('warn')} ${msg}`,
-    colour.warn,
+    getColour('warn', 'FFD700'),
     10000
   ),
 
   cooldown: (expiresAt) => buildContainer(
     `${getEmoji('cooldown')} Please wait <t:${expiresAt}:R>`,
-    colour.cooldown,
+    getColour('cooldown', '95A5A6'),
     5000
   ),
 
   checkCooldown: (userId, ms) => {
     const now = Date.now();
-    const lastUsed = cooldowns.get(userId) ?? 0;
-    const remaining = ms - (now - lastUsed);
-    if (remaining > 0) {
-      const expiresAt = Math.floor((now + remaining) / 1000);
-      return expiresAt;
+    for (const [uid, exp] of cooldowns) {
+      if (exp <= now) cooldowns.delete(uid);
     }
-    cooldowns.set(userId, now);
+    const expires = cooldowns.get(userId) ?? 0;
+    if (expires > now) {
+      return Math.ceil(expires / 1000);
+    }
+    cooldowns.set(userId, now + ms);
     return 0;
   },
 };

@@ -29,6 +29,14 @@ class EmojiManager {
     return this.emojis?.[category] || {};
   }
 
+  colour(key = 'main', fallback = '00FFFF') {
+    const raw = this.emojis?.colour?.[key] || fallback;
+    const parsed = parseInt(raw, 16);
+    if (!Number.isNaN(parsed)) return parsed;
+    const alt = parseInt(fallback, 16);
+    return Number.isNaN(alt) ? 0x00FFFF : alt;
+  }
+
   getAll() {
     return this.emojis;
   }
@@ -39,12 +47,19 @@ class EmojiManager {
 
   watch(callback) {
     if (this.watcher) this.watcher.close();
+    if (!fs.existsSync(this.filePath)) return;
+    let debounceTimer = null;
     this.watcher = fs.watch(this.filePath, (eventType) => {
       if (eventType === 'change') {
-        const loaded = this.load();
-        if (loaded && callback) callback(this.emojis);
+        if (debounceTimer) clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => {
+          const loaded = this.load();
+          if (loaded && callback) callback(this.emojis);
+        }, 100);
+        debounceTimer.unref?.();
       }
     });
+    this.watcher.unref?.();
   }
 
   stopWatching() {

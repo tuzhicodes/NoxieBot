@@ -137,33 +137,31 @@ class Logger {
       this.flushAndExit(1);
     });
 
-    process.on('unhandledRejection', (reason, promise) => {
-      this.log('FATAL', `Unhandled Rejection at: ${promise}, reason: ${reason}`);
+    process.on('unhandledRejection', (reason) => {
+      const detail = reason instanceof Error ? (reason.stack || reason.message) : String(reason);
+      this.log('FATAL', `Unhandled Rejection: ${detail}`);
     });
 
     process.on('warning', (warning) => {
       this.log('WARN', `Node Warning: ${warning.name}: ${warning.message}`);
     });
 
-    const shutdown = (signal) => {
-      this.log('SYSTEM', `Received ${signal}, shutting down...`);
-      this.flushAndExit(0);
-    };
-
-    process.on('SIGINT', () => shutdown('SIGINT'));
-    process.on('SIGTERM', () => shutdown('SIGTERM'));
     process.on('exit', (code) => {
       this.log('SYSTEM', `Process exiting with code: ${code}`);
-      this.flushAndExit(code);
+      if (this.logStream && !this.logStream.destroyed) {
+        this.logStream.end();
+      }
     });
   }
 
   flushAndExit(code) {
-    if (this.logStream) {
+    if (this.exiting) return;
+    this.exiting = true;
+    if (this.logStream && !this.logStream.destroyed) {
       this.logStream.end(() => {
         process.exit(code);
       });
-      setTimeout(() => process.exit(code), 1000);
+      setTimeout(() => process.exit(code), 500).unref();
     } else {
       process.exit(code);
     }

@@ -30,6 +30,7 @@
     "noop": "<:more:1576574938209460394>",
     "status": "<a:play:1576571763536560128>",
     "nowplaying": "▶️",
+    "live": "🔴",
     "queue": "📋",
     "requester": "📥",
     "loop": "🔁",

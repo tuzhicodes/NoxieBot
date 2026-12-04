@@ -1,9 +1,11 @@
 import logger from './src/utils/system/logger.js';
 import { systemMessages } from './src/utils/system/message.js';
-import { initPlayer, ensurePlayer } from './src/utils/music/player.js';
+import emojiManager from './src/utils/system/emoji.js';
+import { initPlayer, ensurePlayer, destroyAllPlayers } from './src/utils/music/player.js';
 import { handleMusicButton } from './src/utils/music/handlers/buttons.js';
 
 logger.init();
+emojiManager.watch();
 
 import dotenv from 'dotenv';
 dotenv.config();
@@ -12,7 +14,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 
-import { Client, GatewayIntentBits, Partials, MessageFlags } from 'discord.js';
+import { Client, GatewayIntentBits, Partials } from 'discord.js';
 
 const PREFIX = (process.env.BOT_PREFIX || '!').trim();
 
@@ -40,15 +42,30 @@ class CommandManager {
   async load(dir = './src/commands') {
     const files = getAllJsFiles(dir);
     await Promise.all(files.map(async (f) => {
-      try { const c = await loadModule(f); if (c && c.name) { this.commands.set(c.name, c); if (c.aliases) { for (const alias of Object.keys(c.aliases)) this.commands.set(alias, c); } } } catch {}
+      try {
+        const c = await loadModule(f);
+        if (c && c.name) {
+          this.commands.set(c.name, c);
+          if (c.aliases) {
+            const aliasList = Array.isArray(c.aliases) ? c.aliases : Object.keys(c.aliases);
+            for (const alias of aliasList) this.commands.set(alias, c);
+          }
+        }
+      } catch (e) {
+        console.error(`Failed to load command ${f}:`, e.message);
+      }
     }));
     return this.commands;
   }
   execute(name, args, ctx) {
-    const c = this.commands.get(name); if (!c) return null;
+    const c = this.commands.get(name);
+    if (!c) return null;
     return Promise.resolve()
       .then(() => c.execute(args, { ...ctx, triggeredBy: name === c.name ? null : name }))
-      .catch((e) => { console.error(`Command "${name}" error:`, e); return '❌ Error.'; });
+      .catch((e) => {
+        console.error(`Command "${name}" error:`, e);
+        return systemMessages.error('Something went wrong, please try again');
+      });
   }
 }
 
@@ -57,20 +74,29 @@ class EventManager {
   async load(dir = './src/events') {
     const files = getAllJsFiles(dir);
     await Promise.all(files.map(async (f) => {
-      try { const e = await loadModule(f); if (e && e.name) { if (!this.events.has(e.name)) this.events.set(e.name, []); this.events.get(e.name).push(e); } } catch {}
+      try {
+        const e = await loadModule(f);
+        if (e && e.name) {
+          if (!this.events.has(e.name)) this.events.set(e.name, []);
+          this.events.get(e.name).push(e);
+        }
+      } catch (e) {
+        console.error(`Failed to load event ${f}:`, e.message);
+      }
     }));
     return this.events;
   }
   register(client, ctx) {
     for (const [n, hs] of this.events) {
-      const w = (...a) => {
-        for (const h of hs) {
+      for (const h of hs) {
+        const w = (...a) => {
           Promise.resolve()
             .then(() => h.execute(...a, ctx))
             .catch((e) => console.error(`Event "${n}" error:`, e));
-        }
-      };
-      if (n === 'clientReady') client.once(n, w); else client.on(n, w);
+        };
+        if (h.once || n === 'clientReady') client.once(n, w);
+        else client.on(n, w);
+      }
     }
   }
 }
@@ -88,14 +114,6 @@ function createClient() {
   });
 }
 
-const readyEvent = {
-  name: 'clientReady', once: true,
-  execute(client, ctx) {
-    console.log(`\n✅ Ready | Cmds: ${ctx.commands.size} | Evts: ${ctx.events.size}\n`);
-    client.user.setPresence({ activities: [{ name: '<a:play:1576571763536560128> No playing - use /play', type: 2 }] });
-  },
-};
-
 const processedMessages = new Set();
 const MAX_PROCESSED = 1000;
 
@@ -105,19 +123,24 @@ function acquireLock() {
   try {
     if (fs.existsSync(LOCK_FILE)) {
       const data = fs.readFileSync(LOCK_FILE, 'utf8').trim();
-      const match = data.match(/^(\d+)\n[\s\S]*$/);
+      const match = data.match(/^(\d+)\n/);
       if (match) {
         const oldPid = parseInt(match[1], 10);
-        try {
-          process.kill(oldPid, 0);
-          console.warn(`⚠️ Bot lock held by PID ${oldPid}, overwriting lock`);
-          fs.unlinkSync(LOCK_FILE);
-        } catch {
-          fs.unlinkSync(LOCK_FILE);
+        let alive = false;
+        if (oldPid !== process.pid) {
+          try {
+            process.kill(oldPid, 0);
+            alive = true;
+          } catch (e) {
+            alive = e.code === 'EPERM';
+          }
         }
-      } else {
-        fs.unlinkSync(LOCK_FILE);
+        if (alive) {
+          console.error(`❌ Bot is already running (PID ${oldPid}). Stop it before starting another instance.`);
+          process.exit(1);
+        }
       }
+      fs.unlinkSync(LOCK_FILE);
     }
     fs.writeFileSync(LOCK_FILE, `${process.pid}\n${Date.now()}`);
   } catch (e) {
@@ -137,23 +160,40 @@ function releaseLock() {
   } catch {}
 }
 
-process.on('SIGINT', () => {
+let isShuttingDown = false;
+
+async function gracefulShutdown(signal) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  logger.log('SYSTEM', `Received ${signal}, shutting down...`);
+  try {
+    await destroyAllPlayers();
+  } catch {}
+  emojiManager.stopWatching();
   releaseLock();
-  currentClient?.destroy();
-  process.exit(0);
-});
-process.on('SIGTERM', () => {
-  releaseLock();
-  currentClient?.destroy();
-  process.exit(0);
-});
+  try {
+    currentClient?.destroy();
+  } catch {}
+  logger.flushAndExit(0);
+}
+
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 process.on('exit', releaseLock);
 
 function validateToken() {
-  if (!process.env.BOT_TOKEN || process.env.BOT_TOKEN === 'your_bot_token_here') { console.error('❌ BOT_TOKEN missing'); process.exit(1); }
+  if (!process.env.BOT_TOKEN || process.env.BOT_TOKEN === 'your_bot_token_here') {
+    console.error('❌ BOT_TOKEN missing');
+    process.exit(1);
+  }
 }
 
-const eventsMap = new Map();
+function stripInternalFields(res) {
+  if (!res || typeof res !== 'object') return { payload: res, autoDeleteMs: 0 };
+  const { autoDeleteMs = 0, ...payload } = res;
+  return { payload, autoDeleteMs };
+}
+
 let bot;
 let currentClient = null;
 
@@ -172,40 +212,41 @@ async function start() {
 
   console.log(`🔧 Prefix: ${PREFIX} | Cmds: ${cm.commands.size} | Evts: ${em.events.size}`);
 
-const SLASH_HASH_FILE = 'config/.slash_hash';
+  const SLASH_HASH_FILE = 'config/.slash_hash';
+  const TEST_GUILD_ID = process.env.TEST_GUILD_ID || null;
 
-const TEST_GUILD_ID = process.env.TEST_GUILD_ID || null;
-
-function getUniqueSlashCommands(commands) {
-  const map = new Map();
-  for (const c of commands.values()) {
-    if (c.slashData && !map.has(c.name)) map.set(c.name, c);
+  function getUniqueSlashCommands(commands) {
+    const map = new Map();
+    for (const c of commands.values()) {
+      if (c.slashData && !map.has(c.name)) map.set(c.name, c);
+    }
+    return Array.from(map.values()).map(c => c.slashData.toJSON());
   }
-  return Array.from(map.values()).map(c => c.slashData.toJSON());
-}
 
-function getSlashHash(commands) {
-  return crypto.createHash('sha256').update(JSON.stringify(getUniqueSlashCommands(commands))).digest('hex');
-}
+  function getSlashHash(commands) {
+    const data = JSON.stringify({ guild: TEST_GUILD_ID, commands: getUniqueSlashCommands(commands) });
+    return crypto.createHash('sha256').update(data).digest('hex');
+  }
 
-function loadSlashHash() {
-  try { return fs.readFileSync(SLASH_HASH_FILE, 'utf8').trim(); } catch { return null; }
-}
+  function loadSlashHash() {
+    try { return fs.readFileSync(SLASH_HASH_FILE, 'utf8').trim(); } catch { return null; }
+  }
 
-function saveSlashHash(hash) {
-  fs.writeFileSync(SLASH_HASH_FILE, hash);
-}
+  function saveSlashHash(hash) {
+    const dir = path.dirname(SLASH_HASH_FILE);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(SLASH_HASH_FILE, hash);
+  }
 
-eventsMap.set('clientReady', [readyEvent]);
-em.register(client, { commands: cm.commands, events: eventsMap, client });
+  em.register(client, { commands: cm.commands, events: em.events, client });
 
-client.once('clientReady', async () => {
+  client.once('clientReady', async () => {
     try {
       await ensurePlayer(client);
     } catch (e) {
       console.error('[Lavalink] Connection failed:', e.message);
     }
-    if (!client.application?.owner) await client.application?.fetch();
+    if (!client.application?.owner) await client.application?.fetch().catch(() => {});
     const newHash = getSlashHash(cm.commands);
     const oldHash = loadSlashHash();
     if (newHash !== oldHash) {
@@ -220,17 +261,17 @@ client.once('clientReady', async () => {
             } else {
               console.warn(`Test guild ${TEST_GUILD_ID} not found, falling back to global`);
               await client.application?.commands.set(cmds);
-              console.log(`✅ Slash commands registered globally`);
+              console.log('✅ Slash commands registered globally');
             }
           } else {
             await client.application?.commands.set(cmds);
-            console.log(`✅ Slash commands registered globally`);
+            console.log('✅ Slash commands registered globally');
           }
+          saveSlashHash(newHash);
         } catch (e) {
           console.error('Slash register error:', e.message);
         }
       }
-      saveSlashHash(newHash);
     }
     console.log(`✅ ${client.user.tag} | Cmds: ${cm.commands.size} | Evts: ${em.events.size}`);
   });
@@ -243,26 +284,35 @@ client.once('clientReady', async () => {
         if (!interaction.deferred && !interaction.replied) {
           await interaction.deferReply();
         }
-      } catch {}
-      const ctx = { commands: cm.commands, events: eventsMap, client, interaction };
+      } catch (e) {
+        console.error('Defer error:', e.message);
+        return;
+      }
+      const ctx = { commands: cm.commands, events: em.events, client, interaction };
       try {
         const r = await cmd.execute([], ctx);
         if (r === false) return;
         if (r && r.id && r.channelId) return;
         if (r) {
+          const { payload, autoDeleteMs } = stripInternalFields(r);
           if (interaction.replied || interaction.deferred) {
-            await interaction.editReply(r);
+            await interaction.editReply(payload);
           } else {
-            await interaction.reply(r);
+            await interaction.reply(payload);
           }
-          if (r.autoDeleteMs) setTimeout(() => interaction.deleteReply().catch(() => {}), r.autoDeleteMs);
+          if (autoDeleteMs) {
+            setTimeout(() => interaction.deleteReply().catch(() => {}), autoDeleteMs).unref?.();
+          }
         }
       } catch (e) {
         console.error('Slash error:', e.message);
         try {
-          const err = systemMessages.error('Something went wrong, please try again');
-          if (interaction.deferred || interaction.replied) await interaction.editReply(err);
-          else await interaction.reply(err);
+          const { payload, autoDeleteMs } = stripInternalFields(systemMessages.error('Something went wrong, please try again'));
+          if (interaction.deferred || interaction.replied) await interaction.editReply(payload);
+          else await interaction.reply(payload);
+          if (autoDeleteMs) {
+            setTimeout(() => interaction.deleteReply().catch(() => {}), autoDeleteMs).unref?.();
+          }
         } catch {}
       }
       return;
@@ -270,40 +320,55 @@ client.once('clientReady', async () => {
 
     if (interaction.isButton()) {
       if (interaction.customId.startsWith('music:')) {
-        await handleMusicButton(interaction);
+        try {
+          await handleMusicButton(interaction);
+        } catch (e) {
+          console.error('Button error:', e.message);
+        }
       }
-      return;
     }
   });
 
   client.on('messageCreate', async (msg) => {
     if (msg.author.bot || !msg.content.startsWith(PREFIX)) return;
+    const rawBody = msg.content.slice(PREFIX.length).trim();
+    if (!rawBody) return;
+
     if (processedMessages.has(msg.id)) return;
     processedMessages.add(msg.id);
     if (processedMessages.size > MAX_PROCESSED) {
       const first = processedMessages.values().next().value;
       processedMessages.delete(first);
     }
-    const args = msg.content.slice(PREFIX.length).trim().split(/\s+/);
+
+    const args = rawBody.split(/\s+/);
     const name = args.shift().toLowerCase();
-    const ctx = { commands: cm.commands, events: eventsMap, client, message: msg };
+    if (!name) return;
+
+    const ctx = { commands: cm.commands, events: em.events, client, message: msg };
     if (!cm.commands.has(name)) {
       try {
-        const w = systemMessages.warn(`Unknown command: \`${name}\``);
-        await msg.channel.sendTyping();
-        const m = await msg.channel.send(w);
-        if (w.autoDeleteMs) setTimeout(() => m.delete().catch(() => {}), w.autoDeleteMs);
+        const { payload, autoDeleteMs } = stripInternalFields(systemMessages.warn(`Unknown command: \`${name}\``));
+        await msg.channel.sendTyping().catch(() => {});
+        const m = await msg.channel.send(payload);
+        if (autoDeleteMs) setTimeout(() => m.delete().catch(() => {}), autoDeleteMs).unref?.();
       } catch {}
       return;
     }
+
     const r = await cm.execute(name, args, ctx);
     if (r === false) return;
     if (r && r.id && r.channelId) return;
-    if (r) try {
-      await msg.channel.sendTyping();
-      const m = await msg.channel.send(r);
-      if (r.autoDeleteMs) setTimeout(() => m.delete().catch(() => {}), r.autoDeleteMs);
-    } catch (e) { console.error('Send error:', e.message); }
+    if (r) {
+      try {
+        const { payload, autoDeleteMs } = stripInternalFields(r);
+        await msg.channel.sendTyping().catch(() => {});
+        const m = await msg.channel.send(payload);
+        if (autoDeleteMs) setTimeout(() => m.delete().catch(() => {}), autoDeleteMs).unref?.();
+      } catch (e) {
+        console.error('Send error:', e.message);
+      }
+    }
   });
 
   console.log('🔐 Logging in...');
@@ -316,11 +381,11 @@ client.once('clientReady', async () => {
     .then(() => { clearTimeout(t); console.log(`✅ Logged in as ${client.user.tag}`); })
     .catch((e) => { clearTimeout(t); console.error('❌ Login failed:', e.message); process.exit(1); });
 
-  return { client, commands: cm.commands, events: eventsMap, commandManager: cm, eventManager: em };
+  return { client, commands: cm.commands, events: em.events, commandManager: cm, eventManager: em };
 }
 
 start().then(b => { bot = b; console.log('🚀 System started'); }).catch((e) => { console.error('❌ Start:', e.message); process.exit(1); });
 
-export { CommandManager, EventManager, createClient, getAllJsFiles, readyEvent, PREFIX };
+export { CommandManager, EventManager, createClient, getAllJsFiles, PREFIX };
 export { bot };
 export default { commands: new Map(), events: new Map(), client: null };
