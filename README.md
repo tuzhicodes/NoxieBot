@@ -1,220 +1,81 @@
-# Noxie™ Discord Bot
+# Noxie
 
-Lightweight Discord bot framework with advanced logging, singleton lock, and modular command structure. Built with discord.js v14, TypeScript-free ESM modules, and zero external config files beyond environment variables.
+Noxie is a Discord bot built with Node.js, discord.js, and Lavalink. It supports prefix commands and slash commands, with music playback managed by Lavalink.
 
-**Music System**: Planned for future implementation. Currently removed to keep core lightweight. Dependencies retained in package.json (kazagumo, shoukaku, play-dl) for future integration.
+## Requirements
 
-## Architecture
+- Node.js 20.18 or newer
+- A Discord application and bot token
+- A reachable Lavalink server
 
-### Core Components
+The bot needs the `Guilds`, `GuildMessages`, `MessageContent`, `GuildMembers`, and `GuildVoiceStates` intents. Enable the privileged intents in the Discord Developer Portal. Give the bot permission to view and send messages, use application commands, and connect to and speak in voice channels.
 
-**index.js** - Single entry point. Initializes logger, loads commands and events, starts Discord client, handles message prefix and interaction routing. Voice intents disabled, music system planned for future.
+## Setup
 
-**src/utils/logger.js** - Advanced logging system. Creates timestamped log files in `config/logs/` with format `bot-YYYY-MM-DD_HH-MM-SS.log`. Keeps maximum 5 files, auto-deletes oldest on new startup. Overrides console methods to capture all output including uncaught exceptions and unhandled rejections. Graceful shutdown on SIGINT, SIGTERM, and process exit.
+1. Install dependencies:
 
-**src/commands/ping.js** - Example command. Returns websocket latency in Components V2 container.
+   ```sh
+   npm install
+   ```
 
-**src/commands/** - Auto-loaded command files. Each exports default object with `name`, `description`, and `execute(args, context)` returning Components V2 payload or `false` to suppress auto-send.
+2. Create a `.env` file in the project root:
 
-**src/events/** - Auto-loaded event handlers. Each exports default object with `name` and `execute(...args, context)`. Registered via EventManager.
+   ```env
+   BOT_TOKEN=your_discord_bot_token
+   OWNER_ID=your_discord_user_id
+   BOT_PREFIX=!
+   ```
 
-**src/utils/logger.js** - Self-contained logging class. Creates `config/logs/` directory, manages file rotation (max 5 files), overrides console methods, handles process signals.
+   `BOT_PREFIX` is optional and defaults to `!`. `OWNER_ID` is required to add, remove, or reconnect Lavalink nodes. For faster slash-command updates while developing, you can also set `TEST_GUILD_ID` to a server ID.
 
-**src/utils/system/emoji.js** - Emoji manager with live reload support. Loads `config/emoji.json` and provides `get(category, key)` method. Watches file for changes, auto-reloads without restart.
+3. Start the bot:
 
-**src/utils/system/message.js** - System message utilities for consistent error/warn/cooldown responses across all commands. Uses emojis and colors from `emoji.json`. Provides `systemMessages.error(msg)`, `systemMessages.warn(msg)`, `systemMessages.cooldown(msg)` returning Components V2 payloads.
+   ```sh
+   npm start
+   ```
 
-**Future: Music System** - Lavalink integration with kazagumo + shoukaku, play-dl for sources. Dependencies already in package.json. Will add voice commands, queue management, now playing, lyrics when implemented.
+4. In Discord, use `/lavalink add` to configure a Lavalink node. The node settings are stored in `config/data/lavalink.json` on the host running the bot. Keep this file private because it contains the node password.
 
-### Data Flow
+Slash commands are registered when the bot starts. The bot also accepts prefix commands in servers where the Message Content intent is enabled.
 
-1. Logger initializes, creates `config/logs/bot-<timestamp>.log`
-2. Environment variables loaded from `.env`
-3. Commands loaded from `src/commands/` recursively
-4. Events loaded from `src/events/` recursively
-5. Discord client created with Guilds, GuildMessages, MessageContent, GuildMembers intents
-6. Singleton lock acquired (`.bot.lock` with PID)
-7. Client login with bot token
-8. Ready event fires, commands and events counts logged
-9. MessageCreate handler parses prefix commands, routes to CommandManager
-10. InteractionCreate handler routes buttons to handler
-11. Singleton lock released on shutdown
+## Commands
 
-### Commands
+| Command | What it does |
+| --- | --- |
+| `/ping`, `!ping` | Shows message and WebSocket latency |
+| `/play`, `!play <query>` | Plays or queues a track or playlist resolved by Lavalink |
+| `/pause`, `!pause` | Pauses the current track |
+| `/resume`, `!resume` | Resumes playback |
+| `/skip`, `!skip` | Skips the current track |
+| `/stop`, `!stop` | Stops playback, clears the queue, and leaves voice |
+| `/volume [level]`, `!volume [level]` | Shows or sets volume from 0 to 100 |
+| `/queue [page]`, `!queue [page]` | Shows upcoming tracks with page controls |
+| `/nowplaying`, `!nowplaying` | Shows the current track and playback controls |
+| `/help [command]`, `!help [command]` | Lists commands or shows one command's details |
+| `/lavalink add` | Adds or updates a Lavalink node (owner only) |
+| `/lavalink remove` | Removes a Lavalink node (owner only) |
+| `/lavalink stats` | Shows node and player status |
+| `/lavalink reconnect` | Reconnects configured nodes (owner only) |
 
-Prefix: configurable via `BOT_PREFIX` env (default `!`)
+Music sources depend on the source plugins enabled on your Lavalink server. Prefix aliases `!lls`, `!ll`, and `!llr` open Lavalink stats or reconnect nodes.
 
-**ping** - Returns websocket latency in Components V2 container with bot name
+## Configuration
 
-Adding commands: Create file in `src/commands/` with default export:
-```js
-export default {
-  name: 'commandname',
-  description: 'Description here',
-  async execute(args, context) {
-    const { message, client } = context;
-    return { components: [container], flags: MessageFlags.IsComponentsV2 };
-  }
-}
+- `config/emoji.json` contains the emoji and color values used in bot responses. Changes are picked up while the bot is running.
+- `config/data/` stores Lavalink and queue data. It is generated at runtime and should not be committed.
+- `config/logs/` stores timestamped logs. The logger keeps the five most recent files.
+- `.bot.lock` prevents a second bot process from starting in the same working directory.
+
+## Development
+
+```sh
+npm run dev
 ```
 
-Return `false` to suppress auto-send (for commands that send their own messages).
+Commands are loaded from `src/commands/`; event handlers are loaded from `src/events/`. A command exports a default object with a `name`, optional `aliases`, and an `execute(args, context)` function. Slash-enabled commands also export `slashData`. An event exports a default object with an event `name` and an `execute(...args, context)` function.
 
-### Events
+Responses use Discord Components V2. Shared response helpers live in `src/utils/system/message.js`, and emoji/color lookup lives in `src/utils/system/emoji.js`.
 
-Event files in `src/events/` with default export:
-```js
-export default {
-  name: 'eventName',
-  async execute(...args, context) { }
-}
-```
-Auto-registered via EventManager. Receives Discord.js event arguments plus context object.
+## License
 
-### Logger
-
-Creates `config/logs/bot-YYYY-MM-DD_HH-MM-SS.log` on each startup. Maximum 5 files retained, oldest auto-deleted. Captures all console output with timestamp and level prefix. Overrides console.log/error/warn/info/debug. Handles process signals (SIGINT, SIGTERM, exit) for graceful shutdown. Tracks uncaught exceptions and unhandled rejections.
-
-Log format:
-```
-=== BOT STARTED === 2026-11-28T09:50:58.313Z ===
-Log file: bot-2026-11-28_09-50-58.log
-PID: 7970
-Node: v22.23.5
-Platform: linux arm64
-CWD: /sdcard/new
-==========================================
-[2026-11-28T09:50:58.333Z] [SYSTEM] Logger initialized
-[2026-11-28T09:50:58.333Z] [SYSTEM] Log directory: /sdcard/new/config/logs
-[2026-11-28T09:50:58.334Z] [SYSTEM] Max log files: 5
-[2026-11-28T09:50:58.349Z] [INFO] Logger initialized
-```
-
-### Configuration
-
-Environment variables in `.env`:
-```
-BOT_TOKEN=your_bot_token
-CLIENT_ID=your_client_id
-OWNER_ID=your_user_id
-BOT_PREFIX=!          # optional, default !
-```
-
-**config/emoji.json** - Emoji and color definitions:
-```json
-{
-  "colour": {
-    "main": "00FFFF",
-    "error": "FF0000",
-    "warn": "FEE75C",
-    "cooldown": "95A5A6"
-  },
-  "main": {
-    "tick": "✅",
-    "untick": "❌",
-    "warn": "⚠️",
-    "error": "❌",
-    "cooldown": "⏱️",
-    "dot": "<:ofline:1482075334248497306>"
-  }
-}
-```
-Live reload enabled - changes apply without restart.
-
-### System Messages
-
-Import `systemMessages` from `src/utils/system/message.js` for consistent responses:
-
-```js
-import { systemMessages } from '../../utils/system/message.js';
-
-return systemMessages.error('Something went wrong');
-return systemMessages.warn('This is a warning');
-return systemMessages.cooldown('Please wait 5 seconds');
-```
-
-**Cooldown Helper:**
-```js
-const remaining = systemMessages.checkCooldown(userId, 5000);
-if (remaining > 0) return systemMessages.cooldown(`Wait ${remaining}s`);
-```
-
-All commands MUST use this for warn/error/cooldown to ensure consistent styling. Colors and emojis come from `config/emoji.json`.
-
-### Emoji & Color System
-
-All command emojis and container colors MUST come from `config/emoji.json` via `emojiManager`:
-
-```js
-import emojiManager from '../../utils/system/emoji.js';
-
-const dot = emojiManager.get('main', 'dot');
-const tick = emojiManager.get('main', 'tick');
-const color = emojiManager.get('colour', 'main'); // hex string
-```
-
-**Available in emoji.json:**
-- `colour`: main, error, warn, cooldown (hex colors)
-- `main`: tick, untick, warn, error, cooldown, dot (emojis)
-
-Live reload enabled - changes apply without restart.
-
-### Project Structure
-
-```
-/sdcard/new/
-├── index.js              # Entry point, client, command/event loading, logger init
-├── package.json          # Dependencies, scripts
-├── .env                  # Environment variables
-├── config/
-│   ├── data/             # Persistent data storage
-│   ├── logs/             # Timestamped log files (max 5, auto-rotation)
-│   ├── skills/           # Skills folder (reserved)
-│   └── emoji.json        # Emoji mappings (live reload, no restart needed) - structure ready for future commands
-└── src/
-    ├── commands/
-    │   └── ping.js       # Example command
-    ├── events/           # Event handlers
-    ├── handlers/         # Interaction handlers (buttons, modals)
-    └── utils/
-        └── logger.js     # Advanced logger with rotation
-        └── system/
-            ├── emoji.js      # Emoji manager with live reload
-            └── message.js    # System message utilities (error/warn/cooldown)
-```
-
-### Development
-
-```bash
-npm start        # node index.js
-npm run dev      # node --watch index.js (auto-reload on changes)
-```
-
-### Rules for Contributors
-
-- All code in English only
-- No comments anywhere
-- Natural feel, concise code
-- Components V2 for all Discord responses
-- ESM modules only (type: module in package.json)
-- Singleton lock prevents multiple instances
-- Logger captures everything automatically
-- Max 5 log files, auto-rotation on startup
-- No external config files beyond .env
-
-### Dependencies
-
-```json
-{
-  "discord.js": "^14.28.1",
-  "dotenv": "^16.4.5",
-  "shoukaku": "^4.3.0",
-  "@napi-rs/canvas": "^1.2.1"
-}
-```
-
-Note: kazagumo, play-dl, shoukaku retained for future music system integration. Canvas for future image generation features.
-
-### License
-
-ISC
+ISC. See [LICENSE](LICENSE).

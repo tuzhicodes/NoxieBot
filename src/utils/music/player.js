@@ -40,8 +40,10 @@ function saveNodesConfig() {
       fs.mkdirSync(dir, { recursive: true });
     }
     fs.writeFileSync(LAVALINK_CONFIG_FILE, JSON.stringify({ nodes: nodesConfig }, null, 2));
+    return true;
   } catch (e) {
     console.error('[Lavalink] Failed to save config:', e.message);
+    return false;
   }
 }
 
@@ -99,20 +101,34 @@ class MusicPlayer {
   }
 
   setVoiceChannel(voiceId) {
-    this.voiceId = voiceId;
     const connection = this.shoukaku.node.manager.connections.get(this.guildId);
-    if (connection && connection.state === 1) {
+    if (!connection || connection.state !== 1) return false;
+
+    const previousChannelId = connection.channelId;
+    try {
       connection.channelId = voiceId;
       connection.sendVoiceUpdate();
+      this.voiceId = voiceId;
       return true;
+    } catch {
+      connection.channelId = previousChannelId;
+      return false;
     }
-    return false;
   }
 
   async pause(paused) {
     await this.shoukaku.setPaused(paused);
     this.paused = paused;
     this.playing = !paused;
+  }
+
+  async setVolume(volume) {
+    if (!Number.isInteger(volume) || volume < 0 || volume > 100) {
+      throw new RangeError('Volume must be between 0 and 100');
+    }
+    await this.shoukaku.setGlobalVolume(volume * 10);
+    this.queue.volume = volume;
+    this.queue.save();
   }
 
   skip(forceSkip = true) {
@@ -260,12 +276,17 @@ export async function addNode(config) {
   if (existing < 0 && nodesConfig.length >= MAX_NODES) {
     throw new Error(`Maximum ${MAX_NODES} Lavalink nodes allowed`);
   }
+  const previous = existing >= 0 ? nodesConfig[existing] : null;
   if (existing >= 0) {
     nodesConfig[existing] = config;
   } else {
     nodesConfig.push(config);
   }
-  saveNodesConfig();
+  if (!saveNodesConfig()) {
+    if (existing >= 0) nodesConfig[existing] = previous;
+    else nodesConfig.pop();
+    throw new Error('Could not save Lavalink node configuration');
+  }
   applyNodeToLive(buildNodeOptions(config));
   return nodesConfig;
 }
@@ -273,8 +294,11 @@ export async function addNode(config) {
 export async function removeNode(name) {
   const index = nodesConfig.findIndex(n => n.name === name);
   if (index < 0) return false;
-  nodesConfig.splice(index, 1);
-  saveNodesConfig();
+  const [removed] = nodesConfig.splice(index, 1);
+  if (!saveNodesConfig()) {
+    nodesConfig.splice(index, 0, removed);
+    throw new Error('Could not save Lavalink node configuration');
+  }
   if (shoukakuClient?.nodes?.has(name)) {
     try {
       shoukakuClient.removeNode(name);
@@ -308,6 +332,13 @@ export async function createPlayer(guildId, voiceId, textId, client) {
     deaf: true,
   });
   const musicPlayer = new MusicPlayer(shoukakuPlayer, guildId, voiceId, textId, client);
+  try {
+    await musicPlayer.shoukaku.setGlobalVolume(musicPlayer.queue.volume * 10);
+  } catch (error) {
+    await shoukakuPlayer.destroy().catch(() => {});
+    await shoukakuClient.leaveVoiceChannel(guildId).catch(() => {});
+    throw error;
+  }
   attachMusicEvents(musicPlayer, client);
   musicPlayers.set(guildId, musicPlayer);
   return musicPlayer;

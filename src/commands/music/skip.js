@@ -70,9 +70,10 @@ export default {
       return systemMessages.warn('Skipped • No more tracks in queue');
     }
 
-    const title = currentTrack ? String(currentTrack.info.title || 'Unknown').replace(/[\[\]]/g, '') : '';
-    const label = currentTrack?.info?.uri
-      ? `**[${title}](${safeMarkdownUrl(currentTrack.info.uri)})**`
+    const title = currentTrack ? String(currentTrack.info.title || 'Unknown').replace(/[\[\]]/g, '').slice(0, 200) : '';
+    const uri = currentTrack?.info?.uri;
+    const label = uri && uri.length <= 1500
+      ? `**[${title}](${safeMarkdownUrl(uri)})**`
       : `**${title}**`;
 
     const container = new ContainerBuilder()

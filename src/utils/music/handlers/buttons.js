@@ -46,7 +46,9 @@ export async function handleMusicButton(interaction) {
   if (action === 'qpage') {
     const page = parseInt(parts[2], 10) || 1;
     try {
-      return await interaction.update(buildQueueCard(player, page));
+      const card = buildQueueCard(player, page);
+      card.flags &= ~MessageFlags.Ephemeral;
+      return await interaction.update(card);
     } catch {
       return respond(buildQueueCard(player, page));
     }

@@ -2,10 +2,11 @@ import fs from 'fs';
 import path from 'path';
 
 class EmojiManager {
-  constructor() {
-    this.filePath = path.join(process.cwd(), 'config', 'emoji.json');
+  constructor(filePath = path.join(process.cwd(), 'config', 'emoji.json')) {
+    this.filePath = filePath;
     this.emojis = {};
     this.watcher = null;
+    this.debounceTimer = null;
   }
 
   load() {
@@ -46,23 +47,37 @@ class EmojiManager {
   }
 
   watch(callback) {
-    if (this.watcher) this.watcher.close();
-    if (!fs.existsSync(this.filePath)) return;
-    let debounceTimer = null;
-    this.watcher = fs.watch(this.filePath, (eventType) => {
-      if (eventType === 'change') {
-        if (debounceTimer) clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => {
+    this.stopWatching();
+    const directory = path.dirname(this.filePath);
+    const filename = path.basename(this.filePath);
+    if (!fs.existsSync(directory)) return;
+
+    try {
+      this.watcher = fs.watch(directory, (_eventType, changedFile) => {
+        if (changedFile && changedFile.toString() !== filename) return;
+        if (this.debounceTimer) clearTimeout(this.debounceTimer);
+        this.debounceTimer = setTimeout(() => {
+          this.debounceTimer = null;
           const loaded = this.load();
           if (loaded && callback) callback(this.emojis);
         }, 100);
-        debounceTimer.unref?.();
-      }
-    });
-    this.watcher.unref?.();
+        this.debounceTimer.unref?.();
+      });
+      this.watcher.on('error', (error) => {
+        console.error('Emoji watcher error:', error.message);
+      });
+      this.watcher.unref?.();
+    } catch (error) {
+      this.watcher = null;
+      console.error('Failed to watch emoji config:', error.message);
+    }
   }
 
   stopWatching() {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
     if (this.watcher) {
       this.watcher.close();
       this.watcher = null;

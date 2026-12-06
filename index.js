@@ -1,5 +1,6 @@
 import logger from './src/utils/system/logger.js';
 import { systemMessages } from './src/utils/system/message.js';
+import { stripInternalFields } from './src/utils/system/payload.js';
 import emojiManager from './src/utils/system/emoji.js';
 import { initPlayer, ensurePlayer, destroyAllPlayers } from './src/utils/music/player.js';
 import { handleMusicButton } from './src/utils/music/handlers/buttons.js';
@@ -14,9 +15,9 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 
-import { Client, GatewayIntentBits, Partials } from 'discord.js';
+import { Client, GatewayIntentBits, MessageFlags, Partials } from 'discord.js';
 
-const PREFIX = (process.env.BOT_PREFIX || '!').trim();
+const PREFIX = process.env.BOT_PREFIX?.trim() || '!';
 
 function getAllJsFiles(dir) {
   if (!fs.existsSync(dir)) return [];
@@ -120,32 +121,49 @@ const MAX_PROCESSED = 1000;
 const LOCK_FILE = path.join(process.cwd(), '.bot.lock');
 
 function acquireLock() {
-  try {
-    if (fs.existsSync(LOCK_FILE)) {
-      const data = fs.readFileSync(LOCK_FILE, 'utf8').trim();
-      const match = data.match(/^(\d+)\n/);
-      if (match) {
-        const oldPid = parseInt(match[1], 10);
-        let alive = false;
-        if (oldPid !== process.pid) {
-          try {
-            process.kill(oldPid, 0);
-            alive = true;
-          } catch (e) {
-            alive = e.code === 'EPERM';
-          }
-        }
-        if (alive) {
-          console.error(`❌ Bot is already running (PID ${oldPid}). Stop it before starting another instance.`);
-          process.exit(1);
-        }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let fd;
+    try {
+      fd = fs.openSync(LOCK_FILE, 'wx', 0o600);
+      fs.writeFileSync(fd, `${process.pid}\n${Date.now()}`);
+      fs.closeSync(fd);
+      return;
+    } catch (e) {
+      if (fd !== undefined) {
+        try { fs.closeSync(fd); } catch {}
+        try { fs.unlinkSync(LOCK_FILE); } catch {}
       }
-      fs.unlinkSync(LOCK_FILE);
+      if (e.code !== 'EEXIST') throw new Error(`Unable to acquire bot lock: ${e.message}`);
+
+      let data;
+      try {
+        data = fs.readFileSync(LOCK_FILE, 'utf8');
+      } catch (readError) {
+        if (readError.code === 'ENOENT') continue;
+        throw new Error(`Unable to read bot lock: ${readError.message}`);
+      }
+
+      const match = data.match(/^(\d+)\n/);
+      if (!match) throw new Error('Bot lock is invalid. Remove .bot.lock if no bot process is running.');
+      const oldPid = Number(match[1]);
+      try {
+        process.kill(oldPid, 0);
+        throw new Error(`Bot is already running (PID ${oldPid}). Stop it before starting another instance.`);
+      } catch (checkError) {
+        if (checkError.code === 'EPERM') {
+          throw new Error(`Bot is already running (PID ${oldPid}). Stop it before starting another instance.`);
+        }
+        if (checkError.code !== 'ESRCH') throw checkError;
+      }
+
+      try {
+        fs.unlinkSync(LOCK_FILE);
+      } catch (unlinkError) {
+        if (unlinkError.code !== 'ENOENT') throw new Error(`Unable to remove stale bot lock: ${unlinkError.message}`);
+      }
     }
-    fs.writeFileSync(LOCK_FILE, `${process.pid}\n${Date.now()}`);
-  } catch (e) {
-    console.error('Lock error:', e.message);
   }
+  throw new Error('Unable to acquire bot lock after clearing a stale lock.');
 }
 
 function releaseLock() {
@@ -170,7 +188,6 @@ async function gracefulShutdown(signal) {
     await destroyAllPlayers();
   } catch {}
   emojiManager.stopWatching();
-  releaseLock();
   try {
     currentClient?.destroy();
   } catch {}
@@ -186,12 +203,6 @@ function validateToken() {
     console.error('❌ BOT_TOKEN missing');
     process.exit(1);
   }
-}
-
-function stripInternalFields(res) {
-  if (!res || typeof res !== 'object') return { payload: res, autoDeleteMs: 0 };
-  const { autoDeleteMs = 0, ...payload } = res;
-  return { payload, autoDeleteMs };
 }
 
 let bot;
@@ -282,7 +293,7 @@ async function start() {
       if (!cmd) return;
       try {
         if (!interaction.deferred && !interaction.replied) {
-          await interaction.deferReply();
+          await interaction.deferReply(cmd.ephemeral ? { flags: MessageFlags.Ephemeral } : undefined);
         }
       } catch (e) {
         console.error('Defer error:', e.message);

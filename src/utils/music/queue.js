@@ -32,7 +32,9 @@ export class Queue {
         this.loopMode = ['none', 'track', 'queue'].includes(data.loopMode) ? data.loopMode : 'none';
         const idx = Number.isInteger(data.currentIndex) ? data.currentIndex : 0;
         this.currentIndex = Math.min(Math.max(0, idx), this.tracks.length);
-        this.volume = typeof data.volume === 'number' ? data.volume : 100;
+        this.volume = typeof data.volume === 'number' && Number.isFinite(data.volume)
+          ? Math.min(100, Math.max(0, Math.round(data.volume)))
+          : 100;
         this.nowPlayingMessageId = data.nowPlayingMessageId || null;
         this.nowPlayingChannelId = data.nowPlayingChannelId || null;
         this.lastUpdated = data.lastUpdated || Date.now();
@@ -151,10 +153,10 @@ export class Queue {
 
     this.tracks.splice(index, 1);
 
-    if (this.currentIndex >= this.tracks.length) {
-      this.currentIndex = this.tracks.length;
-    } else if (index < this.currentIndex) {
+    if (index < this.currentIndex) {
       this.currentIndex--;
+    } else if (this.currentIndex >= this.tracks.length) {
+      this.currentIndex = this.tracks.length;
     }
 
     this.save();

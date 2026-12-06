@@ -28,6 +28,11 @@ function safeMarkdownUrl(str) {
   return String(str).replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\s/g, '%20');
 }
 
+function shorten(str, maxLength) {
+  const value = String(str || 'Unknown').replace(/[\[\]]/g, '');
+  return value.length > maxLength ? `${value.slice(0, maxLength - 1)}…` : value;
+}
+
 function formatTime(ms, isStream = false) {
   if (isStream) return 'LIVE';
   if (!ms || ms < 0 || !Number.isFinite(ms) || ms > 86400000 * 7) return '0:00';
@@ -44,7 +49,7 @@ function trackLine(track, maxTitleLen = 55) {
   const title = rawTitle.length > maxTitleLen ? `${rawTitle.slice(0, maxTitleLen - 3)}...` : rawTitle;
   const uri = track?.info?.uri ?? '';
   const duration = formatTime(track?.info?.duration ?? track?.info?.length ?? 0, !!track?.info?.isStream);
-  if (isValidHttpUrl(uri)) {
+  if (isValidHttpUrl(uri) && uri.length <= 1500) {
     return `**[${title}](${safeMarkdownUrl(uri)})** • ${duration}`;
   }
   return `**${title}** • ${duration}`;
@@ -58,8 +63,8 @@ export function buildNowPlaying(player, options = {}) {
   const isPlaying = player.playing && !player.paused;
   const duration = track?.info?.duration ?? track?.info?.length ?? 0;
   const isStream = !!track?.info?.isStream;
-  const title = escapeLinkText(track?.info?.title ?? 'Unknown');
-  const author = track?.info?.author ?? 'Unknown';
+  const title = shorten(track?.info?.title ?? 'Unknown', 220);
+  const author = shorten(track?.info?.author ?? 'Unknown', 180);
   const uri = track?.info?.uri ?? '';
   const artwork = isValidHttpUrl(track?.info?.artworkUrl) ? track.info.artworkUrl : '';
   const requesterId = track?.info?.requester;
@@ -76,7 +81,9 @@ export function buildNowPlaying(player, options = {}) {
 
   const headerEmoji = isPlaying ? emojiManager.get('music', 'nowplaying') : emojiManager.get('music', 'pause');
   const headerText = isPlaying ? 'Now Playing' : 'Paused';
-  const titleLine = isValidHttpUrl(uri) ? `**[${title}](${safeMarkdownUrl(uri)})**` : `**${title}**`;
+  const titleLine = isValidHttpUrl(uri) && uri.length <= 1500
+    ? `**[${title}](${safeMarkdownUrl(uri)})**`
+    : `**${title}**`;
   const liveEmoji = emojiManager.get('music', 'live');
   const durationText = isStream ? `${liveEmoji} LIVE` : `\`${formatTime(duration)}\``;
   const body = `${titleLine}\n\n> **${author} • ${durationText}**\n> **Request :** ${requesterLabel}`;

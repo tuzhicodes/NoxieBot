@@ -116,6 +116,10 @@ export default {
       ? interaction.options.getSubcommand()
       : (args[0]?.toLowerCase() || (context.triggeredBy ? this.aliases?.[context.triggeredBy] : null));
 
+    if (!interaction && subcommand === 'add') {
+      return systemMessages.error('Use the /lavalink add slash command so node credentials are not posted in chat');
+    }
+
     const reply = async (payload) => {
       if (interaction) {
         if (interaction.replied || interaction.deferred) return interaction.editReply(payload);
@@ -141,11 +145,11 @@ export default {
         const password = interaction?.options.getString('password') ?? args[4];
         const secure = interaction?.options.getBoolean('secure') ?? (args[5] === 'true');
 
-        if (!name || !host || !Number.isInteger(port) || port < 1 || port > 65535 || !password) {
+        if (!name?.trim() || !host?.trim() || !Number.isInteger(port) || port < 1 || port > 65535 || !password?.trim()) {
           return systemMessages.error('Usage: /lavalink add <name> <host> <port (1-65535)> <password> [secure]');
         }
 
-        const config = { name, host, port, password, secure };
+        const config = { name: name.trim(), host: host.trim(), port, password: password.trim(), secure };
         try {
           await addNode(config);
         } catch (e) {
@@ -186,15 +190,21 @@ export default {
             let nodeStats = node.stats || {};
 
             if (isConnected) {
+              let timeout;
               try {
                 const restStats = await Promise.race([
                   node.rest.stats(),
-                  new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 3000)),
+                  new Promise((_, reject) => {
+                    timeout = setTimeout(() => reject(new Error('timeout')), 3000);
+                  }),
                 ]);
                 if (restStats) {
                   nodeStats = restStats;
                 }
-              } catch {}
+              } catch {
+              } finally {
+                clearTimeout(timeout);
+              }
             }
 
             const nodePlayers = nodeStats.players ?? 0;
