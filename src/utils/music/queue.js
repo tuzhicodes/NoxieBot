@@ -17,6 +17,7 @@ export class Queue {
     this.currentIndex = 0;
     this.loopMode = 'none';
     this.volume = 100;
+    this.filters = {};
     this.nowPlayingMessageId = null;
     this.nowPlayingChannelId = null;
     this.lastUpdated = Date.now();
@@ -35,6 +36,7 @@ export class Queue {
         this.volume = typeof data.volume === 'number' && Number.isFinite(data.volume)
           ? Math.min(100, Math.max(0, Math.round(data.volume)))
           : 100;
+        this.filters = typeof data.filters === 'object' && data.filters !== null ? data.filters : {};
         this.nowPlayingMessageId = data.nowPlayingMessageId || null;
         this.nowPlayingChannelId = data.nowPlayingChannelId || null;
         this.lastUpdated = data.lastUpdated || Date.now();
@@ -52,6 +54,7 @@ export class Queue {
         currentIndex: this.currentIndex,
         loopMode: this.loopMode,
         volume: this.volume,
+        filters: this.filters,
         nowPlayingMessageId: this.nowPlayingMessageId,
         nowPlayingChannelId: this.nowPlayingChannelId,
         lastUpdated: Date.now(),
@@ -114,7 +117,9 @@ export class Queue {
     const currentTrack = this.tracks[this.currentIndex];
     if (currentTrack) {
       this.previous.unshift(currentTrack);
-      if (this.previous.length > 50) this.previous.length = 50;
+      if (this.previous.length > 5) {
+        this.previous.length = 5;
+      }
     }
 
     this.currentIndex++;

@@ -60,6 +60,9 @@ export function attachMusicEvents(musicPlayer, client) {
   musicPlayer.shoukaku.on('start', async () => {
     if (musicPlayer.data.get('destroying')) return;
     musicPlayer.data.set('exceptionCount', 0);
+    if (musicPlayer.data.has('voteSkips')) {
+      musicPlayer.data.get('voteSkips').clear();
+    }
     const leaveTimer = musicPlayer.data.get('leaveTimer');
     if (leaveTimer) {
       clearTimeout(leaveTimer);

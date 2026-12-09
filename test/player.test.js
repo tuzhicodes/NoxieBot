@@ -50,7 +50,8 @@ test('music player state and Lavalink node config behave consistently', async ()
     shoukaku.emit('end', { reason: 'finished' });
     assert.equal(musicPlayer.playing, false);
     await musicPlayer.setVolume(35);
-    assert.equal(shoukaku.globalVolume, 350);
+    const expectedVolume = Math.round(Math.pow(35 / 100, 0.8) * 1000);
+    assert.equal(shoukaku.globalVolume, expectedVolume);
     assert.equal(musicPlayer.queue.volume, 35);
     await assert.rejects(musicPlayer.setVolume(101), /between 0 and 100/);
     const savedQueue = JSON.parse(fs.readFileSync(path.join(temporaryRoot, 'config/data/raw', `${guildId}.json`), 'utf8'));

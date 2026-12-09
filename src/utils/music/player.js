@@ -92,8 +92,48 @@ class MusicPlayer {
     if (!encoded) throw new Error('Invalid track data');
     this.playing = true;
     this.paused = false;
+    
+    const qualityFilters = this.queue.filters || {};
+    const filters = {};
+    
+    if (qualityFilters.equalizer) {
+      filters.equalizer = qualityFilters.equalizer;
+    }
+    
+    if (qualityFilters.bassboost) {
+      filters.equalizer = [
+        { band: 0, gain: 0.2 },
+        { band: 1, gain: 0.15 },
+        { band: 2, gain: 0.1 },
+      ];
+    }
+    
+    if (qualityFilters.audio8d) {
+      filters.rotation = { rotationHz: 0.2 };
+    }
+    
+    if (qualityFilters.enhance || qualityFilters.nightcore || qualityFilters.vaporwave) {
+      const timescale = {};
+      if (qualityFilters.nightcore) {
+        timescale.speed = 1.2;
+        timescale.pitch = 1.2;
+        timescale.rate = 1;
+      } else if (qualityFilters.vaporwave) {
+        timescale.speed = 0.8;
+        timescale.pitch = 0.8;
+        timescale.rate = 1;
+      }
+      if (Object.keys(timescale).length > 0) {
+        filters.timescale = timescale;
+      }
+    }
+    
     try {
       await this.shoukaku.playTrack({ track: { encoded }, ...options });
+      
+      if (Object.keys(filters).length > 0) {
+        await this.shoukaku.setFilters(filters).catch(() => {});
+      }
     } catch (e) {
       this.playing = false;
       throw e;
@@ -126,9 +166,38 @@ class MusicPlayer {
     if (!Number.isInteger(volume) || volume < 0 || volume > 100) {
       throw new RangeError('Volume must be between 0 and 100');
     }
-    await this.shoukaku.setGlobalVolume(volume * 10);
+    const scaledVolume = Math.round(Math.pow(volume / 100, 0.8) * 1000);
+    await this.shoukaku.setGlobalVolume(scaledVolume);
     this.queue.volume = volume;
     this.queue.save();
+  }
+
+  async setFilter(filterName, enabled = true) {
+    if (!this.queue.filters) {
+      this.queue.filters = {};
+    }
+    
+    if (enabled) {
+      this.queue.filters[filterName] = true;
+    } else {
+      delete this.queue.filters[filterName];
+    }
+    
+    this.queue.save();
+    
+    if (this.playing || this.paused) {
+      const current = this.queue.getCurrent();
+      if (current) {
+        const position = this.position;
+        await this.play(current, { position });
+      }
+    }
+  }
+
+  async resetFilters() {
+    this.queue.filters = {};
+    this.queue.save();
+    await this.shoukaku.setFilters({}).catch(() => {});
   }
 
   skip(forceSkip = true) {
@@ -333,7 +402,36 @@ export async function createPlayer(guildId, voiceId, textId, client) {
   });
   const musicPlayer = new MusicPlayer(shoukakuPlayer, guildId, voiceId, textId, client);
   try {
-    await musicPlayer.shoukaku.setGlobalVolume(musicPlayer.queue.volume * 10);
+    const volume = musicPlayer.queue.volume;
+    const scaledVolume = Math.round(Math.pow(volume / 100, 0.8) * 1000);
+    await musicPlayer.shoukaku.setGlobalVolume(scaledVolume);
+    
+    const filters = musicPlayer.queue.filters || {};
+    if (Object.keys(filters).length > 0) {
+      const filterConfig = {};
+      
+      if (filters.bassboost) {
+        filterConfig.equalizer = [
+          { band: 0, gain: 0.2 },
+          { band: 1, gain: 0.15 },
+          { band: 2, gain: 0.1 },
+        ];
+      }
+      
+      if (filters.audio8d) {
+        filterConfig.rotation = { rotationHz: 0.2 };
+      }
+      
+      if (filters.nightcore) {
+        filterConfig.timescale = { speed: 1.2, pitch: 1.2, rate: 1 };
+      } else if (filters.vaporwave) {
+        filterConfig.timescale = { speed: 0.8, pitch: 0.8, rate: 1 };
+      }
+      
+      if (Object.keys(filterConfig).length > 0) {
+        await shoukakuPlayer.setFilters(filterConfig).catch(() => {});
+      }
+    }
   } catch (error) {
     await shoukakuPlayer.destroy().catch(() => {});
     await shoukakuClient.leaveVoiceChannel(guildId).catch(() => {});

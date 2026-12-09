@@ -27,12 +27,12 @@ function detectSource(query) {
 }
 
 const SEARCH_PREFIX = {
-  youtube: 'ytsearch',
+  youtube: 'ytmsearch',
   soundcloud: 'scsearch',
   bandcamp: 'bcsearch',
   vimeo: 'vmsearch',
   twitch: 'ttsearch',
-  http: 'ytsearch',
+  http: 'ytmsearch',
 };
 
 function getSearchPrefix(source) {
@@ -72,7 +72,13 @@ function extractTracks(result, requester) {
     return buildTracks(raw, requester);
   }
   if (loadType === 'search') {
-    const first = Array.isArray(result.data) ? result.data[0] : null;
+    const data = Array.isArray(result.data) ? result.data : [];
+    let first = data.find(t => 
+      t.info?.title?.toLowerCase().includes('official') ||
+      t.info?.title?.toLowerCase().includes('audio') ||
+      t.info?.author?.toLowerCase().includes('official')
+    );
+    if (!first) first = data[0];
     return first ? buildTracks([first], requester) : null;
   }
   if (loadType === 'playlist') {
@@ -113,7 +119,17 @@ export async function search(query, requester) {
     return tracks;
   } catch (error) {
     if (error.message === 'No Lavalink node is online') throw error;
+    
     if (source === 'spotify') {
+      try {
+        const result = await node.rest.resolve(`ytmsearch:${trimmed}`);
+        const tracks = extractTracks(result, requester);
+        if (tracks) {
+          tracks.forEach((t) => { t.info.sourceName = 'youtube music (spotify fallback)'; });
+          return tracks;
+        }
+      } catch {}
+      
       try {
         const result = await node.rest.resolve(`ytsearch:${trimmed}`);
         const tracks = extractTracks(result, requester);
@@ -123,6 +139,15 @@ export async function search(query, requester) {
         }
       } catch {}
     }
+    
+    if (!isUrlQuery && source !== 'youtube') {
+      try {
+        const result = await node.rest.resolve(`ytmsearch:${trimmed}`);
+        const tracks = extractTracks(result, requester);
+        if (tracks) return tracks;
+      } catch {}
+    }
+    
     if (error.message === 'No results found') throw error;
     throw new Error(`Search failed: ${error.message}`);
   }
